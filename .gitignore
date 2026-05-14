@@ -40,7 +40,12 @@ Desktop.ini
 !Config/
 !Content/
 !Source/
+!Plugins/
 !*.uproject
 
-# Ignore plugins
-Plugins/
+# Plugin generated files
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+Plugins/*/Saved/
+
+temp/
