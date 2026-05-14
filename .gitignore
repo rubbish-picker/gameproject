@@ -1,0 +1,46 @@
+# Unreal Engine generated files
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Visual Studio / Rider / IDE state
+.vs/
+.vscode/
+.idea/
+*.sln
+*.sln.DotSettings.user
+*.VC.db
+*.VC.opendb
+*.suo
+*.user
+*.userosscache
+*.sdf
+*.opensdf
+ipch/
+
+# Build and crash output
+Build/Receipts/
+Build/*/FileOpenOrder/
+Build/**/*.log
+*.log
+
+# Automation / packaged builds
+Releases/
+StagedBuilds/
+PackagedBuilds/
+
+# OS noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Keep project files and source/config tracked.
+!.vsconfig
+!Config/
+!Content/
+!Source/
+!*.uproject
+
+# Ignore plugins
+Plugins/
