@@ -49,3 +49,4 @@ Plugins/*/Intermediate/
 Plugins/*/Saved/
 
 temp/
+.cursor
