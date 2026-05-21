@@ -3,13 +3,6 @@
 	"EngineAssociation": "5.7",
 	"Category": "",
 	"Description": "",
-	"Modules": [
-		{
-			"Name": "gameproject",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		}
-	],
 	"Plugins": [
 		{
 			"Name": "ModelingToolsEditorMode",
@@ -19,7 +12,7 @@
 			]
 		},
 		{
-			"Name": "UnrealMCP",
+			"Name": "GameplayStateTree",
 			"Enabled": true
 		}
 	]

@@ -8,6 +8,7 @@ Saved/
 .vs/
 .vscode/
 .idea/
+Config/DefaultEditorPerProjectUserSettings.ini
 *.sln
 *.sln.DotSettings.user
 *.VC.db
@@ -42,6 +43,96 @@ Desktop.ini
 !Source/
 !Plugins/
 !*.uproject
+
+# Netdisk-owned imported packs and asset file types.
+# Keep project working assets in Git: maps, Blueprints, materials, and small *.uasset files.
+
+# Imported third-party content packs kept in netdisk.
+/Content/Classroom/*
+!/Content/Classroom/Material/
+!/Content/Classroom/Material/**
+/Content/JapaneseSchool/
+/Content/VOL19_Office/*
+!/Content/VOL19_Office/Materials/
+!/Content/VOL19_Office/Materials/**
+/Content/Characters/*
+!/Content/Characters/Mannequins/
+/Content/Characters/Mannequins/*
+!/Content/Characters/Mannequins/Materials/
+!/Content/Characters/Mannequins/Materials/**
+/Content/【5.1-5.4】Suburbs VOL.19 - Retro Office (Nanite and Low Poly)/
+/Content/【5_1-5_4】Suburbs_VOL_19_-_Retro_Office__Nanite_and_Low_Poly_/
+
+# Unused starter/template content not referenced by the main scene.
+/Content/FirstPerson/
+/Content/LevelPrototyping/
+/Content/__ExternalActors__/FirstPerson/
+/Content/__ExternalObjects__/FirstPerson/
+/Content/levels/main.umap
+
+# Unreal generated build data
+*_BuiltData.uasset
+
+# Raw art source files
+*.blend
+*.max
+*.ma
+*.mb
+*.psd
+*.psb
+*.ai
+*.kra
+*.spp
+*.sbs
+*.sbsar
+
+# Raw image/source texture files in Content
+Content/**/*.png
+Content/**/*.jpg
+Content/**/*.jpeg
+Content/**/*.tga
+Content/**/*.bmp
+Content/**/*.webp
+
+# Mesh interchange/source files
+*.fbx
+*.obj
+*.dae
+*.abc
+*.usd
+*.usda
+*.usdc
+
+# High-bit-depth source textures
+*.exr
+*.hdr
+*.tif
+*.tiff
+
+# Video/capture files
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wmv
+
+# Large audio source/stem files
+*.wav
+*.aif
+*.aiff
+*.flac
+
+# Asset packs and delivery archives
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.tgz
+
+# Vendor docs and web shortcuts accidentally copied into Content
+Content/**/*.url
+Content/**/*.txt
 
 # Plugin generated files
 Plugins/*/Binaries/
