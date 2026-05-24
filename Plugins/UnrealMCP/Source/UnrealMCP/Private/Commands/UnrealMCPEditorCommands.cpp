@@ -238,7 +238,7 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleCommand(const FString& C
     {
         return HandleTakeScreenshot(Params);
     }
-    else if (CommandType == TEXT("open_level"))
+    else if (CommandType == TEXT("open_level") || CommandType == TEXT("switch_level"))
     {
         return HandleOpenLevel(Params);
     }
@@ -3146,17 +3146,17 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleOpenLevel(const TSharedP
 
 TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleSaveCurrentLevel(const TSharedPtr<FJsonObject>& Params)
 {
-    UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-    if (!World || !World->PersistentLevel)
-    {
-        return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Failed to get current editor level"));
-    }
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World || !World->PersistentLevel)
+	{
+		return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Failed to get current editor level"));
+	}
 
-    const bool bSaved = FEditorFileUtils::SaveLevel(World->PersistentLevel);
-    if (!bSaved)
-    {
-        return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Failed to save level: %s"), *World->GetName()));
-    }
+	const bool bSaved = FEditorFileUtils::SaveCurrentLevel();
+	if (!bSaved)
+	{
+		return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Failed to save current level: %s"), *World->GetName()));
+	}
 
     TSharedPtr<FJsonObject> ResultObj = MakeShared<FJsonObject>();
     ResultObj->SetStringField(TEXT("world"), World->GetName());

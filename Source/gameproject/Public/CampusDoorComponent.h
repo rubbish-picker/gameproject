@@ -17,6 +17,12 @@ public:
 	UCampusDoorComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	FText InteractionText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	FText LockedInteractionText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
 	FName RequiredItemId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
@@ -49,4 +55,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
+
+	void RefreshInteractionText() const;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> BoundInteractable;
 };

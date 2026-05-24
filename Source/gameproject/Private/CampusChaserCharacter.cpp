@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -100,8 +101,25 @@ void ACampusChaserCharacter::UpdateChasePath()
 	AAIController* AIController = Cast<AAIController>(GetController());
 	if (!AIController)
 	{
+		const FVector ToTarget = ChaseTarget->GetActorLocation() - GetActorLocation();
+		const FVector Direction = ToTarget.GetSafeNormal();
+		if (!Direction.IsNearlyZero())
+		{
+			AddMovementInput(Direction, 1.0f);
+			SetActorRotation(Direction.Rotation());
+		}
 		return;
 	}
 
-	AIController->MoveToActor(ChaseTarget, AcceptanceRadius, true, true, true);
+	const EPathFollowingRequestResult::Type MoveResult = AIController->MoveToActor(ChaseTarget, AcceptanceRadius, true, true, true);
+	if (MoveResult != EPathFollowingRequestResult::RequestSuccessful)
+	{
+		const FVector ToTarget = ChaseTarget->GetActorLocation() - GetActorLocation();
+		const FVector Direction = ToTarget.GetSafeNormal();
+		if (!Direction.IsNearlyZero())
+		{
+			AddMovementInput(Direction, 1.0f);
+			SetActorRotation(Direction.Rotation());
+		}
+	}
 }

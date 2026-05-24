@@ -13,6 +13,7 @@
 
 // Buffer size for receiving data
 const int32 ReceiveBufferSizeBytes = 8192;
+const double ClientIdleTimeoutSeconds = 5.0;
 
 FMCPServerRunnable::FMCPServerRunnable(UUnrealMCPBridge* InBridge, TSharedPtr<FSocket> InListenerSocket)
     : Bridge(InBridge)
@@ -52,21 +53,26 @@ uint32 FMCPServerRunnable::Run()
                 
                 // Set socket options to improve connection stability
                 ClientSocket->SetNoDelay(true);
+                ClientSocket->SetNonBlocking(true);
                 int32 SocketBufferSize = 65536;  // 64KB buffer
                 ClientSocket->SetSendBufferSize(SocketBufferSize, SocketBufferSize);
                 ClientSocket->SetReceiveBufferSize(SocketBufferSize, SocketBufferSize);
                 
                 uint8 Buffer[ReceiveBufferSizeBytes + 1];
+                double LastActivityTime = FPlatformTime::Seconds();
                 while (bRunning)
                 {
                     int32 BytesRead = 0;
-                    if (ClientSocket->Recv(Buffer, ReceiveBufferSizeBytes, BytesRead))
+                    const bool bReadSuccess = ClientSocket->Recv(Buffer, ReceiveBufferSizeBytes, BytesRead);
+                    if (bReadSuccess)
                     {
                         if (BytesRead == 0)
                         {
                             UE_LOG(LogTemp, Display, TEXT("MCPServerRunnable: Client disconnected (zero bytes)"));
                             break;
                         }
+
+                        LastActivityTime = FPlatformTime::Seconds();
 
                         // Convert received data to string
                         Buffer[BytesRead] = '\0';
@@ -81,10 +87,23 @@ uint32 FMCPServerRunnable::Run()
                         {
                             // Get command type
                             FString CommandType;
-                            if (JsonObject->TryGetStringField(TEXT("type"), CommandType))
+                            if (JsonObject->TryGetStringField(TEXT("type"), CommandType) ||
+                                JsonObject->TryGetStringField(TEXT("command"), CommandType) ||
+                                JsonObject->TryGetStringField(TEXT("method"), CommandType))
                             {
+                                TSharedPtr<FJsonObject> ParamsObject;
+                                TSharedPtr<FJsonValue> ParamsValue = JsonObject->TryGetField(TEXT("params"));
+                                if (ParamsValue.IsValid() && ParamsValue->Type == EJson::Object)
+                                {
+                                    ParamsObject = ParamsValue->AsObject();
+                                }
+                                if (!ParamsObject.IsValid())
+                                {
+                                    ParamsObject = MakeShared<FJsonObject>();
+                                }
+
                                 // Execute command
-                                FString Response = Bridge->ExecuteCommand(CommandType, JsonObject->GetObjectField(TEXT("params")));
+                                FString Response = Bridge->ExecuteCommand(CommandType, ParamsObject);
                                 
                                 // Log response for debugging
                                 UE_LOG(LogTemp, Display, TEXT("MCPServerRunnable: Sending response: %s"), *Response);
@@ -105,7 +124,7 @@ uint32 FMCPServerRunnable::Run()
                             }
                             else
                             {
-                                UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Missing 'type' field in command"));
+                                UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Missing command/type/method field in command"));
                             }
                         }
                         else
@@ -116,32 +135,25 @@ uint32 FMCPServerRunnable::Run()
                     else
                     {
                         int32 LastError = (int32)ISocketSubsystem::Get()->GetLastErrorCode();
-                        // Don't break the connection for WouldBlock error, which is normal for non-blocking sockets
-                        bool bShouldBreak = true;
-                        
-                        // Check for "would block" error which isn't a real error for non-blocking sockets
-                        if (LastError == SE_EWOULDBLOCK) 
+                        if (LastError == 0 || LastError == SE_EWOULDBLOCK)
                         {
-                            UE_LOG(LogTemp, Verbose, TEXT("MCPServerRunnable: Socket would block, continuing..."));
-                            bShouldBreak = false;
-                            // Small sleep to prevent tight loop when no data
+                            if (FPlatformTime::Seconds() - LastActivityTime > ClientIdleTimeoutSeconds)
+                            {
+                                UE_LOG(LogTemp, Display, TEXT("MCPServerRunnable: Client idle timeout"));
+                                break;
+                            }
                             FPlatformProcess::Sleep(0.01f);
+                            continue;
                         }
                         // Check for other transient errors we might want to tolerate
-                        else if (LastError == SE_EINTR) // Interrupted system call
+                        if (LastError == SE_EINTR) // Interrupted system call
                         {
-                            UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Socket read interrupted, continuing..."));
-                            bShouldBreak = false;
+                            FPlatformProcess::Sleep(0.01f);
+                            continue;
                         }
-                        else 
-                        {
-                            UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Client disconnected or error. Last error code: %d"), LastError);
-                        }
-                        
-                        if (bShouldBreak)
-                        {
-                            break;
-                        }
+
+                        UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Client disconnected or error. Last error code: %d"), LastError);
+                        break;
                     }
                 }
             }
@@ -291,9 +303,11 @@ void FMCPServerRunnable::ProcessMessage(TSharedPtr<FSocket> Client, const FStrin
     FString CommandType;
     TSharedPtr<FJsonObject> Params = MakeShareable(new FJsonObject());
     
-    if (!JsonMessage->TryGetStringField(TEXT("command"), CommandType))
+    if (!JsonMessage->TryGetStringField(TEXT("command"), CommandType) &&
+        !JsonMessage->TryGetStringField(TEXT("type"), CommandType) &&
+        !JsonMessage->TryGetStringField(TEXT("method"), CommandType))
     {
-        UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Message missing 'command' field"));
+        UE_LOG(LogTemp, Warning, TEXT("MCPServerRunnable: Message missing command/type/method field"));
         return;
     }
     

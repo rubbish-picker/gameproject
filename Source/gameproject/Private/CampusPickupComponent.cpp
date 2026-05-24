@@ -4,7 +4,8 @@
 #include "CampusInventoryComponent.h"
 
 UCampusPickupComponent::UCampusPickupComponent()
-	: ItemId(NAME_None)
+	: InteractionText(NSLOCTEXT("CampusHorror", "PickupInteractionText", "拾取"))
+	, ItemId(NAME_None)
 	, Count(1)
 	, bDestroyOwnerAfterPickup(true)
 	, bAutoBindInteractable(true)
@@ -18,9 +19,11 @@ void UCampusPickupComponent::BeginPlay()
 
 	if (bAutoBindInteractable)
 	{
-		if (UCampusInteractableComponent* Interactable = GetOwner()->FindComponentByClass<UCampusInteractableComponent>())
+		BoundInteractable = GetOwner()->FindComponentByClass<UCampusInteractableComponent>();
+		if (BoundInteractable)
 		{
-			Interactable->OnInteracted.AddDynamic(this, &UCampusPickupComponent::HandleInteracted);
+			BoundInteractable->OnInteracted.AddDynamic(this, &UCampusPickupComponent::HandleInteracted);
+			RefreshInteractionText();
 		}
 	}
 }
@@ -41,6 +44,12 @@ bool UCampusPickupComponent::Pickup(AActor* Picker)
 	Inventory->AddItem(ItemId, Count);
 	OnPickedUp.Broadcast(Picker, ItemId);
 
+	if (BoundInteractable)
+	{
+		BoundInteractable->bCanInteract = false;
+		BoundInteractable->InteractionText = FText::GetEmpty();
+	}
+
 	if (bDestroyOwnerAfterPickup)
 	{
 		if (AActor* Owner = GetOwner())
@@ -55,4 +64,13 @@ bool UCampusPickupComponent::Pickup(AActor* Picker)
 void UCampusPickupComponent::HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
 {
 	Pickup(InteractingActor);
+}
+
+void UCampusPickupComponent::RefreshInteractionText()
+{
+	if (BoundInteractable)
+	{
+		BoundInteractable->InteractionText = InteractionText;
+		BoundInteractable->bCanInteract = true;
+	}
 }

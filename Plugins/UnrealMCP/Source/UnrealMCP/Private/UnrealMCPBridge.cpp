@@ -132,7 +132,8 @@ TSharedPtr<FJsonObject> UUnrealMCPBridge::GetCommandCatalog() const
     Commands.Add(MakeCommand(TEXT("connect_material_expressions"), TEXT("editor"), TEXT("Connect two material expression nodes.")));
     Commands.Add(MakeCommand(TEXT("recompile_material"), TEXT("editor"), TEXT("Recompile and save a Material asset after graph edits.")));
     Commands.Add(MakeCommand(TEXT("spawn_blueprint_actor"), TEXT("editor"), TEXT("Spawn an actor from a Blueprint.")));
-    Commands.Add(MakeCommand(TEXT("open_level"), TEXT("editor"), TEXT("Open an editor level by package path or filename.")));
+    Commands.Add(MakeCommand(TEXT("open_level"), TEXT("editor"), TEXT("Open or switch an editor level by package path or filename.")));
+    Commands.Add(MakeCommand(TEXT("switch_level"), TEXT("editor"), TEXT("Switch the current editor world to another level.")));
     Commands.Add(MakeCommand(TEXT("save_current_level"), TEXT("editor"), TEXT("Save the currently open editor level.")));
     Commands.Add(MakeCommand(TEXT("focus_viewport"), TEXT("editor"), TEXT("Focus the active viewport.")));
     Commands.Add(MakeCommand(TEXT("take_screenshot"), TEXT("editor"), TEXT("Capture the active viewport to a PNG file.")));
@@ -370,6 +371,7 @@ FString UUnrealMCPBridge::ExecuteCommand(const FString& CommandType, const TShar
                      CommandType == TEXT("recompile_material") ||
                      CommandType == TEXT("spawn_blueprint_actor") ||
                      CommandType == TEXT("open_level") ||
+                     CommandType == TEXT("switch_level") ||
                      CommandType == TEXT("save_current_level") ||
                      CommandType == TEXT("focus_viewport") || 
                      CommandType == TEXT("take_screenshot"))

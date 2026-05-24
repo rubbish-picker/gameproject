@@ -17,6 +17,9 @@ public:
 	UCampusPickupComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup")
+	FText InteractionText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup")
 	FName ItemId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup", meta = (ClampMin = "1"))
@@ -40,4 +43,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
+
+	void RefreshInteractionText();
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> BoundInteractable;
 };

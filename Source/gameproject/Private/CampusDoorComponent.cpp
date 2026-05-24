@@ -4,7 +4,9 @@
 #include "CampusInventoryComponent.h"
 
 UCampusDoorComponent::UCampusDoorComponent()
-	: RequiredItemId(NAME_None)
+	: InteractionText(NSLOCTEXT("CampusHorror", "DoorInteractionText", "开门"))
+	, LockedInteractionText(NSLOCTEXT("CampusHorror", "DoorLockedInteractionText", "需要钥匙"))
+	, RequiredItemId(NAME_None)
 	, bConsumeRequiredItem(false)
 	, bAutoBindInteractable(true)
 	, bDisableCollisionOnOpen(true)
@@ -19,9 +21,11 @@ void UCampusDoorComponent::BeginPlay()
 
 	if (bAutoBindInteractable)
 	{
-		if (UCampusInteractableComponent* Interactable = GetOwner()->FindComponentByClass<UCampusInteractableComponent>())
+		BoundInteractable = GetOwner()->FindComponentByClass<UCampusInteractableComponent>();
+		if (BoundInteractable)
 		{
-			Interactable->OnInteracted.AddDynamic(this, &UCampusDoorComponent::HandleInteracted);
+			BoundInteractable->OnInteracted.AddDynamic(this, &UCampusDoorComponent::HandleInteracted);
+			RefreshInteractionText();
 		}
 	}
 }
@@ -38,6 +42,7 @@ bool UCampusDoorComponent::TryOpen(AActor* InteractingActor)
 		UCampusInventoryComponent* Inventory = InteractingActor ? InteractingActor->FindComponentByClass<UCampusInventoryComponent>() : nullptr;
 		if (!Inventory || !Inventory->HasItem(RequiredItemId))
 		{
+			RefreshInteractionText();
 			OnDoorLocked.Broadcast(InteractingActor);
 			return false;
 		}
@@ -64,9 +69,26 @@ void UCampusDoorComponent::SetOpen(bool bNewOpen)
 			Owner->SetActorEnableCollision(!bIsOpen);
 		}
 	}
+
+	if (BoundInteractable)
+	{
+		BoundInteractable->bCanInteract = !bIsOpen;
+		BoundInteractable->InteractionText = bIsOpen ? FText::GetEmpty() : InteractionText;
+	}
 }
 
 void UCampusDoorComponent::HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
 {
 	TryOpen(InteractingActor);
+}
+
+void UCampusDoorComponent::RefreshInteractionText() const
+{
+	if (!BoundInteractable)
+	{
+		return;
+	}
+
+	BoundInteractable->bCanInteract = !bIsOpen;
+	BoundInteractable->InteractionText = bIsOpen ? FText::GetEmpty() : (RequiredItemId.IsNone() ? InteractionText : LockedInteractionText);
 }
