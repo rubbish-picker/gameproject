@@ -15,6 +15,7 @@ class GAMEPROJECT_API ACampusLoop2KeyPickupActor : public AActor
 
 public:
 	ACampusLoop2KeyPickupActor();
+	virtual void Tick(float DeltaTime) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campus Horror|Pickup")
 	TObjectPtr<UStaticMeshComponent> KeyMesh;

@@ -8,41 +8,77 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 
 ACampusHorrorPlayerCharacter::ACampusHorrorPlayerCharacter()
 	: WalkSpeed(240.0f)
 	, SprintSpeed(520.0f)
-	, NormalFOV(90.0f)
+	, NormalFOV(88.0f)
 	, SprintFOV(96.0f)
+	, StandingEyeHeight(58.0f)
+	, CampusCrouchedEyeHeight(42.0f)
+	, ExamSeatedEyeHeight(50.0f)
+	, WalkBobAmplitude(0.0f)
+	, WalkBobFrequency(0.0f)
+	, SprintBobAmplitude(0.0f)
+	, SprintBobFrequency(0.0f)
 	, bIsSprinting(false)
+	, bExamSeatedCamera(false)
+	, CameraBobTime(0.0f)
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
 
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
-	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, 64.0f));
+	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingEyeHeight));
 	FirstPersonCamera->bUsePawnControlRotation = true;
 	FirstPersonCamera->SetFieldOfView(NormalFOV);
 
 	InteractionTrace = CreateDefaultSubobject<UCampusInteractionTraceComponent>(TEXT("InteractionTrace"));
 	Inventory = CreateDefaultSubobject<UCampusInventoryComponent>(TEXT("Inventory"));
 
-	bUseControllerRotationPitch = true;
+	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
 
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	GetCharacterMovement()->MaxAcceleration = 1450.0f;
+	GetCharacterMovement()->BrakingDecelerationWalking = 1700.0f;
+	GetCharacterMovement()->GroundFriction = 7.5f;
+	GetCharacterMovement()->DefaultLandMovementMode = MOVE_Walking;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	GetCharacterMovement()->GravityScale = 1.0f;
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
+	GetCharacterMovement()->MaxWalkSpeedCrouched = 120.0f;
+	GetCharacterMovement()->SetCrouchedHalfHeight(72.0f);
 }
 
 void ACampusHorrorPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	StandingEyeHeight = 58.0f;
+	CampusCrouchedEyeHeight = 42.0f;
+	ExamSeatedEyeHeight = 50.0f;
+	WalkBobAmplitude = 0.0f;
+	WalkBobFrequency = 0.0f;
+	SprintBobAmplitude = 0.0f;
+	SprintBobFrequency = 0.0f;
+	NormalFOV = 88.0f;
+	SprintFOV = 96.0f;
+
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	GetCharacterMovement()->MaxAcceleration = 1450.0f;
+	GetCharacterMovement()->BrakingDecelerationWalking = 1700.0f;
+	GetCharacterMovement()->GroundFriction = 7.5f;
+	GetCharacterMovement()->MaxWalkSpeedCrouched = 120.0f;
+	GetCharacterMovement()->SetCrouchedHalfHeight(72.0f);
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	FirstPersonCamera->SetFieldOfView(NormalFOV);
+	BaseCameraRelativeLocation = FVector(0.0f, 0.0f, StandingEyeHeight);
+	FirstPersonCamera->SetRelativeLocation(BaseCameraRelativeLocation);
 
 	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
@@ -51,6 +87,12 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 	{
 		InputSubsystem->AddMappingContext(DefaultMappingContext, 0);
 	}
+}
+
+void ACampusHorrorPlayerCharacter::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	UpdateCameraMotion(DeltaTime);
 }
 
 void ACampusHorrorPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -75,12 +117,6 @@ void ACampusHorrorPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Pl
 			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &ACampusHorrorPlayerCharacter::StopSprint);
 		}
 
-		if (CrouchAction)
-		{
-			EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Started, this, &ACampusHorrorPlayerCharacter::StartCrouch);
-			EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Completed, this, &ACampusHorrorPlayerCharacter::StopCrouch);
-		}
-
 		if (InteractAction)
 		{
 			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, this, &ACampusHorrorPlayerCharacter::HandleInteractInput);
@@ -93,8 +129,8 @@ void ACampusHorrorPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Pl
 	PlayerInputComponent->BindAxis(TEXT("LookUp"), this, &ACampusHorrorPlayerCharacter::LookUp);
 	PlayerInputComponent->BindAction(TEXT("Sprint"), IE_Pressed, this, &ACampusHorrorPlayerCharacter::StartSprint);
 	PlayerInputComponent->BindAction(TEXT("Sprint"), IE_Released, this, &ACampusHorrorPlayerCharacter::StopSprint);
-	PlayerInputComponent->BindAction(TEXT("Crouch"), IE_Pressed, this, &ACampusHorrorPlayerCharacter::StartCrouch);
-	PlayerInputComponent->BindAction(TEXT("Crouch"), IE_Released, this, &ACampusHorrorPlayerCharacter::StopCrouch);
+	PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACampusHorrorPlayerCharacter::StartCrouch);
+	PlayerInputComponent->BindKey(EKeys::C, IE_Released, this, &ACampusHorrorPlayerCharacter::StopCrouch);
 	PlayerInputComponent->BindAction(TEXT("Interact"), IE_Pressed, this, &ACampusHorrorPlayerCharacter::HandleInteractInput);
 }
 
@@ -102,12 +138,24 @@ void ACampusHorrorPlayerCharacter::SetSprinting(bool bNewSprinting)
 {
 	bIsSprinting = bNewSprinting;
 	GetCharacterMovement()->MaxWalkSpeed = bIsSprinting ? SprintSpeed : WalkSpeed;
-	FirstPersonCamera->SetFieldOfView(bIsSprinting ? SprintFOV : NormalFOV);
 }
 
 bool ACampusHorrorPlayerCharacter::TryInteract()
 {
 	return InteractionTrace && InteractionTrace->TryInteract();
+}
+
+void ACampusHorrorPlayerCharacter::SetExamSeatedCamera(bool bNewExamSeatedCamera)
+{
+	bExamSeatedCamera = bNewExamSeatedCamera;
+	if (bExamSeatedCamera)
+	{
+		BaseCameraRelativeLocation.Z = ExamSeatedEyeHeight;
+	}
+	else if (!bIsCrouched)
+	{
+		BaseCameraRelativeLocation.Z = StandingEyeHeight;
+	}
 }
 
 void ACampusHorrorPlayerCharacter::Move(const FInputActionValue& Value)
@@ -137,11 +185,13 @@ void ACampusHorrorPlayerCharacter::StopSprint()
 void ACampusHorrorPlayerCharacter::StartCrouch()
 {
 	Crouch();
+	BaseCameraRelativeLocation.Z = CampusCrouchedEyeHeight;
 }
 
 void ACampusHorrorPlayerCharacter::StopCrouch()
 {
 	UnCrouch();
+	BaseCameraRelativeLocation.Z = StandingEyeHeight;
 }
 
 void ACampusHorrorPlayerCharacter::HandleInteractInput()
@@ -153,7 +203,8 @@ void ACampusHorrorPlayerCharacter::MoveForward(float Value)
 {
 	if (!FMath::IsNearlyZero(Value))
 	{
-		AddMovementInput(GetActorForwardVector(), Value);
+		const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
+		AddMovementInput(YawRotation.Vector(), Value);
 	}
 }
 
@@ -161,7 +212,8 @@ void ACampusHorrorPlayerCharacter::MoveRight(float Value)
 {
 	if (!FMath::IsNearlyZero(Value))
 	{
-		AddMovementInput(GetActorRightVector(), Value);
+		const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
+		AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Value);
 	}
 }
 
@@ -173,4 +225,40 @@ void ACampusHorrorPlayerCharacter::Turn(float Value)
 void ACampusHorrorPlayerCharacter::LookUp(float Value)
 {
 	AddControllerPitchInput(Value);
+}
+
+void ACampusHorrorPlayerCharacter::UpdateCameraMotion(float DeltaTime)
+{
+	if (!FirstPersonCamera)
+	{
+		return;
+	}
+
+	const FVector HorizontalVelocity(GetVelocity().X, GetVelocity().Y, 0.0f);
+	const float HorizontalSpeed = HorizontalVelocity.Size();
+	const bool bGroundedMovement = HorizontalSpeed > 8.0f && GetCharacterMovement()->IsMovingOnGround();
+	const float SpeedAlpha = FMath::Clamp(HorizontalSpeed / FMath::Max(SprintSpeed, 1.0f), 0.0f, 1.0f);
+	const float TargetEyeHeight = bExamSeatedCamera ? ExamSeatedEyeHeight : (bIsCrouched ? CampusCrouchedEyeHeight : StandingEyeHeight);
+	BaseCameraRelativeLocation.Z = FMath::FInterpTo(BaseCameraRelativeLocation.Z, TargetEyeHeight, DeltaTime, 12.0f);
+
+	const FVector LocalVelocity = GetActorTransform().InverseTransformVectorNoScale(HorizontalVelocity);
+	const float ForwardAlpha = FMath::Clamp(LocalVelocity.X / FMath::Max(SprintSpeed, 1.0f), -1.0f, 1.0f);
+	const float RightAlpha = FMath::Clamp(LocalVelocity.Y / FMath::Max(WalkSpeed, 1.0f), -1.0f, 1.0f);
+
+	FVector TargetCameraOffset = FVector::ZeroVector;
+	if (bGroundedMovement)
+	{
+		TargetCameraOffset.X = -ForwardAlpha * (bIsSprinting ? 4.2f : 1.8f);
+		TargetCameraOffset.Y = -RightAlpha * 1.6f;
+		TargetCameraOffset.Z = -SpeedAlpha * (bIsSprinting ? 1.6f : 0.6f);
+	}
+
+	const FVector CurrentCameraOffset = FirstPersonCamera->GetRelativeLocation() - BaseCameraRelativeLocation;
+	const float OffsetInterpSpeed = bGroundedMovement ? 10.0f : 14.0f;
+	const FVector CameraOffset = FMath::VInterpTo(CurrentCameraOffset, TargetCameraOffset, DeltaTime, OffsetInterpSpeed);
+
+	const float TargetFOV = NormalFOV + (bGroundedMovement ? SpeedAlpha * 1.0f : 0.0f) + (bIsSprinting && bGroundedMovement ? SprintFOV - NormalFOV : 0.0f);
+	const float CurrentFOV = FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaTime, 7.0f);
+	FirstPersonCamera->SetFieldOfView(CurrentFOV);
+	FirstPersonCamera->SetRelativeLocation(BaseCameraRelativeLocation + CameraOffset);
 }

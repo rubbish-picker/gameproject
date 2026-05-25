@@ -40,6 +40,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
 	float SprintFOV;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float StandingEyeHeight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float CampusCrouchedEyeHeight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float ExamSeatedEyeHeight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float WalkBobAmplitude;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float WalkBobFrequency;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float SprintBobAmplitude;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float SprintBobFrequency;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Campus Horror|Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
 
@@ -53,9 +74,6 @@ public:
 	TObjectPtr<UInputAction> SprintAction;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Campus Horror|Input")
-	TObjectPtr<UInputAction> CrouchAction;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Campus Horror|Input")
 	TObjectPtr<UInputAction> InteractAction;
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Movement")
@@ -64,8 +82,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Interaction")
 	bool TryInteract();
 
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Camera")
+	void SetExamSeatedCamera(bool bNewExamSeatedCamera);
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
@@ -81,6 +103,10 @@ private:
 	void MoveRight(float Value);
 	void Turn(float Value);
 	void LookUp(float Value);
+	void UpdateCameraMotion(float DeltaTime);
 
 	bool bIsSprinting;
+	bool bExamSeatedCamera;
+	float CameraBobTime;
+	FVector BaseCameraRelativeLocation;
 };

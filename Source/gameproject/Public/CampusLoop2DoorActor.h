@@ -15,6 +15,7 @@ class GAMEPROJECT_API ACampusLoop2DoorActor : public AActor
 
 public:
 	ACampusLoop2DoorActor();
+	virtual void Tick(float DeltaTime) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campus Horror|Door")
 	TObjectPtr<UStaticMeshComponent> DoorMesh;

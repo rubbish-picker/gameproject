@@ -7,6 +7,9 @@
 
 class UCampusLoop1ExamWidget;
 class ACampusChaserCharacter;
+class ACampusLoop2DoorActor;
+class ACampusLoop2KeyPickupActor;
+class ACampusLoop2TeacherActor;
 class ULightComponent;
 
 UCLASS()
@@ -50,12 +53,22 @@ private:
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
+	void EnsureLoop2Actors();
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
 
 	UPROPERTY()
 	TObjectPtr<ACampusChaserCharacter> ActiveChaser;
+
+	UPROPERTY()
+	TObjectPtr<ACampusLoop2TeacherActor> RuntimeTeacher;
+
+	UPROPERTY()
+	TObjectPtr<ACampusLoop2KeyPickupActor> RuntimeKey;
+
+	UPROPERTY()
+	TObjectPtr<ACampusLoop2DoorActor> RuntimeDoor;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;

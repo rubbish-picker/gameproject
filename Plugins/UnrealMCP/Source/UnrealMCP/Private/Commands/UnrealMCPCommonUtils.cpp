@@ -927,6 +927,38 @@ bool FUnrealMCPCommonUtils::SetObjectProperty(UObject* Object, const FString& Pr
         OutErrorMessage = TEXT("Name property requires a string value");
         return false;
     }
+    else if (Property->IsA<FClassProperty>())
+    {
+        FClassProperty* ClassProperty = CastField<FClassProperty>(Property);
+        if (!ClassProperty || Value->Type != EJson::String)
+        {
+            OutErrorMessage = TEXT("Class property requires a string class path or class name");
+            return false;
+        }
+
+        const FString ClassName = Value->AsString();
+        UClass* ResolvedClass = FindClassByName(ClassName);
+        if (!ResolvedClass)
+        {
+            OutErrorMessage = FString::Printf(TEXT("Could not resolve class: %s"), *ClassName);
+            return false;
+        }
+
+        UClass* RequiredClass = ClassProperty->MetaClass;
+        if (RequiredClass && !ResolvedClass->IsChildOf(RequiredClass))
+        {
+            OutErrorMessage = FString::Printf(
+                TEXT("Class %s is not a child of required class %s for property %s"),
+                *ResolvedClass->GetPathName(),
+                *RequiredClass->GetPathName(),
+                *PropertyName);
+            return false;
+        }
+
+        ClassProperty->SetPropertyValue(PropertyAddr, ResolvedClass);
+        UE_LOG(LogTemp, Display, TEXT("Setting class property %s to %s"), *PropertyName, *ResolvedClass->GetPathName());
+        return true;
+    }
     else if (Property->IsA<FByteProperty>())
     {
         FByteProperty* ByteProp = CastField<FByteProperty>(Property);

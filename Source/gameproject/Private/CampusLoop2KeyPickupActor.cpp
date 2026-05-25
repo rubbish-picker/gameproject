@@ -4,11 +4,12 @@
 #include "CampusLoopStateSubsystem.h"
 #include "CampusPickupComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
 #include "UObject/ConstructorHelpers.h"
 
 ACampusLoop2KeyPickupActor::ACampusLoop2KeyPickupActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	KeyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KeyMesh"));
 	SetRootComponent(KeyMesh);
@@ -31,4 +32,15 @@ ACampusLoop2KeyPickupActor::ACampusLoop2KeyPickupActor()
 	{
 		KeyMesh->SetStaticMesh(CubeMesh.Object);
 	}
+}
+
+void ACampusLoop2KeyPickupActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UCampusLoopStateSubsystem* LoopSubsystem = GameInstance ? GameInstance->GetSubsystem<UCampusLoopStateSubsystem>() : nullptr;
+	const bool bLoop2Active = LoopSubsystem && LoopSubsystem->IsInLoopState(ECampusLoopState::Loop2_StealthChase);
+	SetActorHiddenInGame(!bLoop2Active);
+	SetActorEnableCollision(bLoop2Active);
 }

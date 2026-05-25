@@ -628,10 +628,14 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleSetActorProperty(const T
     
     TSharedPtr<FJsonValue> PropertyValue = Params->Values.FindRef(TEXT("property_value"));
     
+    TargetActor->Modify();
+
     // Set the property using our utility function
     FString ErrorMessage;
     if (FUnrealMCPCommonUtils::SetObjectProperty(TargetActor, PropertyName, PropertyValue, ErrorMessage))
     {
+        TargetActor->MarkPackageDirty();
+
         // Property set successfully
         TSharedPtr<FJsonObject> ResultObj = MakeShared<FJsonObject>();
         ResultObj->SetStringField(TEXT("actor"), ActorName);
@@ -2966,6 +2970,24 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleSpawnBlueprintActor(cons
 
 TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleFocusViewport(const TSharedPtr<FJsonObject>& Params)
 {
+    auto VectorToJsonArray = [](const FVector& Vector)
+    {
+        TArray<TSharedPtr<FJsonValue>> Array;
+        Array.Add(MakeShared<FJsonValueNumber>(Vector.X));
+        Array.Add(MakeShared<FJsonValueNumber>(Vector.Y));
+        Array.Add(MakeShared<FJsonValueNumber>(Vector.Z));
+        return Array;
+    };
+
+    auto RotatorToJsonArray = [](const FRotator& Rotator)
+    {
+        TArray<TSharedPtr<FJsonValue>> Array;
+        Array.Add(MakeShared<FJsonValueNumber>(Rotator.Pitch));
+        Array.Add(MakeShared<FJsonValueNumber>(Rotator.Yaw));
+        Array.Add(MakeShared<FJsonValueNumber>(Rotator.Roll));
+        return Array;
+    };
+
     // Get target actor name if provided
     FString TargetActorName;
     bool HasTargetActor = Params->TryGetStringField(TEXT("target"), TargetActorName);
@@ -2995,20 +3017,25 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleFocusViewport(const TSha
         HasOrientation = true;
     }
 
-    // Get the active viewport
-    FLevelEditorViewportClient* ViewportClient = (FLevelEditorViewportClient*)GEditor->GetActiveViewport()->GetClient();
-    if (!ViewportClient)
+    if (!GEditor || !GEditor->GetActiveViewport())
     {
         return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Failed to get active viewport"));
     }
 
-    // If we have a target actor, focus on it
+    FLevelEditorViewportClient* ViewportClient = static_cast<FLevelEditorViewportClient*>(GEditor->GetActiveViewport()->GetClient());
+    if (!ViewportClient)
+    {
+        return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Failed to get active viewport client"));
+    }
+
+    FVector FocusLocation = Location;
     if (HasTargetActor)
     {
         // Find the actor
         AActor* TargetActor = nullptr;
         TArray<AActor*> AllActors;
-        UGameplayStatics::GetAllActorsOfClass(GWorld, AActor::StaticClass(), AllActors);
+        UWorld* World = GEditor->GetEditorWorldContext().World();
+        UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
         
         for (AActor* Actor : AllActors)
         {
@@ -3024,30 +3051,38 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleFocusViewport(const TSha
             return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Actor not found: %s"), *TargetActorName));
         }
 
-        // Focus on the actor
-        ViewportClient->SetViewLocation(TargetActor->GetActorLocation() - FVector(Distance, 0.0f, 0.0f));
+        FocusLocation = TargetActor->GetActorLocation();
     }
-    // Otherwise use the provided location
-    else if (HasLocation)
-    {
-        ViewportClient->SetViewLocation(Location - FVector(Distance, 0.0f, 0.0f));
-    }
-    else
+    else if (!HasLocation)
     {
         return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Either 'target' or 'location' must be provided"));
     }
 
-    // Set orientation if provided
+    FRotator ViewRotation = ViewportClient->GetViewRotation();
     if (HasOrientation)
     {
-        ViewportClient->SetViewRotation(Orientation);
+        ViewRotation = Orientation;
     }
+    else
+    {
+        ViewRotation = (FocusLocation - ViewportClient->GetViewLocation()).Rotation();
+    }
+
+    const FVector ViewLocation = FocusLocation - ViewRotation.Vector() * Distance;
+    ViewportClient->SetViewLocation(ViewLocation);
+    ViewportClient->SetViewRotation(ViewRotation);
+    ViewportClient->SetLookAtLocation(FocusLocation);
+    ViewportClient->SetRealtime(true);
 
     // Force viewport to redraw
     ViewportClient->Invalidate();
+    GEditor->GetActiveViewport()->Draw();
 
     TSharedPtr<FJsonObject> ResultObj = MakeShared<FJsonObject>();
     ResultObj->SetBoolField(TEXT("success"), true);
+    ResultObj->SetArrayField(TEXT("view_location"), VectorToJsonArray(ViewLocation));
+    ResultObj->SetArrayField(TEXT("view_rotation"), RotatorToJsonArray(ViewRotation));
+    ResultObj->SetArrayField(TEXT("focus_location"), VectorToJsonArray(FocusLocation));
     return ResultObj;
 }
 
@@ -3070,13 +3105,18 @@ TSharedPtr<FJsonObject> FUnrealMCPEditorCommands::HandleTakeScreenshot(const TSh
     if (GEditor && GEditor->GetActiveViewport())
     {
         FViewport* Viewport = GEditor->GetActiveViewport();
+        Viewport->Draw();
         TArray<FColor> Bitmap;
         FIntRect ViewportRect(0, 0, Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y);
         
         if (Viewport->ReadPixels(Bitmap, FReadSurfaceDataFlags(), ViewportRect))
         {
-            TArray<uint8> CompressedBitmap;
-            FImageUtils::CompressImageArray(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, Bitmap, CompressedBitmap);
+            TArray64<uint8> CompressedBitmap;
+            FImageUtils::PNGCompressImageArray(
+                Viewport->GetSizeXY().X,
+                Viewport->GetSizeXY().Y,
+                TArrayView64<const FColor>(Bitmap.GetData(), Bitmap.Num()),
+                CompressedBitmap);
             
             if (FFileHelper::SaveArrayToFile(CompressedBitmap, *FilePath))
             {

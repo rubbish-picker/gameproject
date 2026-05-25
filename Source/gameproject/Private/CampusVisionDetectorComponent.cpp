@@ -58,7 +58,12 @@ bool UCampusVisionDetectorComponent::IsTargetVisible(AActor* TargetActor) const
 	}
 
 	const FVector EyeLocation = GetEyeLocation();
-	const FVector TargetLocation = TargetActor->GetActorLocation();
+	FVector TargetLocation = TargetActor->GetActorLocation();
+	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	{
+		FRotator ViewRotation;
+		TargetPawn->GetActorEyesViewPoint(TargetLocation, ViewRotation);
+	}
 	const FVector ToTarget = TargetLocation - EyeLocation;
 	const float DistanceSquared = ToTarget.SizeSquared();
 	if (DistanceSquared > FMath::Square(DetectionDistance))

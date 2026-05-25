@@ -10,7 +10,7 @@
 ACampusLoop2DoorActor::ACampusLoop2DoorActor()
 	: HallwayLevelName(TEXT("/Game/zoulang"))
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	DoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorMesh"));
 	SetRootComponent(DoorMesh);
@@ -34,6 +34,17 @@ ACampusLoop2DoorActor::ACampusLoop2DoorActor()
 	{
 		DoorMesh->SetStaticMesh(CubeMesh.Object);
 	}
+}
+
+void ACampusLoop2DoorActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UCampusLoopStateSubsystem* LoopSubsystem = GameInstance ? GameInstance->GetSubsystem<UCampusLoopStateSubsystem>() : nullptr;
+	const bool bLoop2Active = LoopSubsystem && LoopSubsystem->IsInLoopState(ECampusLoopState::Loop2_StealthChase);
+	SetActorHiddenInGame(!bLoop2Active);
+	SetActorEnableCollision(bLoop2Active);
 }
 
 void ACampusLoop2DoorActor::BeginPlay()
