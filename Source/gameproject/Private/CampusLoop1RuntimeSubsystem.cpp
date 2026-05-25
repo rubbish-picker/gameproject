@@ -114,7 +114,7 @@ void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 			}
 		}
 
-		UGameplayStatics::OpenLevel(World, FName(TEXT("/Game/zoulang")));
+		RestoreGameInput();
 	}
 }
 

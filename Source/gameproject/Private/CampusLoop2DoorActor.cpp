@@ -4,9 +4,11 @@
 #include "CampusInteractableComponent.h"
 #include "CampusLoopStateSubsystem.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
 ACampusLoop2DoorActor::ACampusLoop2DoorActor()
+	: HallwayLevelName(TEXT("/Game/zoulang"))
 {
 	PrimaryActorTick.bCanEverTick = false;
 
@@ -31,5 +33,25 @@ ACampusLoop2DoorActor::ACampusLoop2DoorActor()
 	if (CubeMesh.Succeeded())
 	{
 		DoorMesh->SetStaticMesh(CubeMesh.Object);
+	}
+}
+
+void ACampusLoop2DoorActor::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (DoorComponent)
+	{
+		DoorComponent->OnDoorOpened.AddDynamic(this, &ACampusLoop2DoorActor::HandleDoorOpened);
+	}
+}
+
+void ACampusLoop2DoorActor::HandleDoorOpened(AActor* InteractingActor)
+{
+	(void)InteractingActor;
+
+	if (!HallwayLevelName.IsNone())
+	{
+		UGameplayStatics::OpenLevel(this, HallwayLevelName);
 	}
 }

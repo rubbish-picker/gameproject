@@ -24,4 +24,14 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campus Horror|Door")
 	TObjectPtr<UCampusDoorComponent> DoorComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	FName HallwayLevelName;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UFUNCTION()
+	void HandleDoorOpened(AActor* InteractingActor);
 };
