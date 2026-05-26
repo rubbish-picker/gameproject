@@ -18,6 +18,7 @@ ACampusHorrorPlayerCharacter::ACampusHorrorPlayerCharacter()
 	, StandingEyeHeight(58.0f)
 	, CampusCrouchedEyeHeight(42.0f)
 	, ExamSeatedEyeHeight(50.0f)
+	, CrouchCameraInterpSpeed(5.5f)
 	, WalkBobAmplitude(0.0f)
 	, WalkBobFrequency(0.0f)
 	, SprintBobAmplitude(0.0f)
@@ -62,6 +63,7 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 	StandingEyeHeight = 58.0f;
 	CampusCrouchedEyeHeight = 42.0f;
 	ExamSeatedEyeHeight = 50.0f;
+	CrouchCameraInterpSpeed = 5.5f;
 	WalkBobAmplitude = 0.0f;
 	WalkBobFrequency = 0.0f;
 	SprintBobAmplitude = 0.0f;
@@ -185,13 +187,11 @@ void ACampusHorrorPlayerCharacter::StopSprint()
 void ACampusHorrorPlayerCharacter::StartCrouch()
 {
 	Crouch();
-	BaseCameraRelativeLocation.Z = CampusCrouchedEyeHeight;
 }
 
 void ACampusHorrorPlayerCharacter::StopCrouch()
 {
 	UnCrouch();
-	BaseCameraRelativeLocation.Z = StandingEyeHeight;
 }
 
 void ACampusHorrorPlayerCharacter::HandleInteractInput()
@@ -239,7 +239,8 @@ void ACampusHorrorPlayerCharacter::UpdateCameraMotion(float DeltaTime)
 	const bool bGroundedMovement = HorizontalSpeed > 8.0f && GetCharacterMovement()->IsMovingOnGround();
 	const float SpeedAlpha = FMath::Clamp(HorizontalSpeed / FMath::Max(SprintSpeed, 1.0f), 0.0f, 1.0f);
 	const float TargetEyeHeight = bExamSeatedCamera ? ExamSeatedEyeHeight : (bIsCrouched ? CampusCrouchedEyeHeight : StandingEyeHeight);
-	BaseCameraRelativeLocation.Z = FMath::FInterpTo(BaseCameraRelativeLocation.Z, TargetEyeHeight, DeltaTime, 12.0f);
+	const float CameraHeightInterpSpeed = bExamSeatedCamera ? 12.0f : CrouchCameraInterpSpeed;
+	BaseCameraRelativeLocation.Z = FMath::FInterpTo(BaseCameraRelativeLocation.Z, TargetEyeHeight, DeltaTime, CameraHeightInterpSpeed);
 
 	const FVector LocalVelocity = GetActorTransform().InverseTransformVectorNoScale(HorizontalVelocity);
 	const float ForwardAlpha = FMath::Clamp(LocalVelocity.X / FMath::Max(SprintSpeed, 1.0f), -1.0f, 1.0f);

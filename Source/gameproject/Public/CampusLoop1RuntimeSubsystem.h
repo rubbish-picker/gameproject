@@ -6,10 +6,10 @@
 #include "CampusLoop1RuntimeSubsystem.generated.h"
 
 class UCampusLoop1ExamWidget;
+class UCampusInteractableComponent;
+class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
-class ACampusLoop2DoorActor;
-class ACampusLoop2KeyPickupActor;
 class ULightComponent;
 class USpotLightComponent;
 
@@ -62,9 +62,13 @@ private:
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
 	void EnsureLoop2Actors();
+	void EnsureLoop2PlacedKeyInteraction();
+	void EnsureLoop2PlacedDoorInteractions();
 	void EnsureLoop2TeacherVision();
 	void DisableLoop2TeacherVision();
 	void UpdateLoop2TeacherSweep();
+	AActor* FindLoop2PlacedKeyActor() const;
+	void FindLoop2PlacedDoorActors(TArray<AActor*>& OutDoorActors) const;
 	AActor* FindLoopTeacherActor() const;
 
 	UPROPERTY()
@@ -83,10 +87,13 @@ private:
 	TObjectPtr<USpotLightComponent> LoopTeacherVisionBeam;
 
 	UPROPERTY()
-	TObjectPtr<ACampusLoop2KeyPickupActor> RuntimeKey;
+	TObjectPtr<AActor> Loop2PlacedKeyActor;
 
 	UPROPERTY()
-	TObjectPtr<ACampusLoop2DoorActor> RuntimeDoor;
+	TObjectPtr<UCampusInteractableComponent> Loop2PlacedKeyInteractable;
+
+	UPROPERTY()
+	TObjectPtr<UCampusPickupComponent> Loop2PlacedKeyPickup;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;

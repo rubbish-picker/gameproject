@@ -31,21 +31,49 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup")
 	bool bAutoBindInteractable;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup")
+	bool bAnimatePickupToPicker;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup", meta = (ClampMin = "0.05"))
+	float PickupFlyDuration;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Pickup")
+	float PickupFlyArcHeight;
+
 	UPROPERTY(BlueprintAssignable, Category = "Campus Horror|Pickup")
 	FCampusPickupSignature OnPickedUp;
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Pickup")
 	bool Pickup(AActor* Picker);
 
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Pickup")
+	void BindInteractable(UCampusInteractableComponent* Interactable);
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
 	UFUNCTION()
 	void HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
 	void RefreshInteractionText();
+	void CompletePickup();
+	FVector ResolvePickupTargetVisualCenter(AActor* Picker) const;
+	FVector ResolvePickupVisualCenterOffset(AActor* PickupOwner) const;
+	void MakeOwnerMovable() const;
 
 	UPROPERTY()
 	TObjectPtr<UCampusInteractableComponent> BoundInteractable;
+
+	UPROPERTY()
+	TObjectPtr<AActor> PendingPicker;
+
+	FVector PickupStartLocation;
+	FVector PickupVisualCenterOffset;
+	FVector PickupStartVisualCenter;
+	FVector PickupTargetVisualCenter;
+	FVector PickupStartScale;
+	float PickupElapsedSeconds;
+	bool bPickupInProgress;
 };

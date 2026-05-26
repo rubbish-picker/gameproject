@@ -34,6 +34,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
 	bool bDisableCollisionOnOpen;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	bool bAnimateOwnerOnOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	float OpenYawDegrees;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	bool bUseMeshBoundsAsOpenPivot;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	float BoundsOpenPivotSide;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	FVector OpenPivotLocalOffset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door", meta = (ClampMin = "0.0"))
+	float OpenTravelDelaySeconds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	FName TravelLevelName;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Campus Horror|Door")
 	bool bIsOpen;
 
@@ -47,17 +68,35 @@ public:
 	bool TryOpen(AActor* InteractingActor);
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Door")
+	FText GetInteractionTextFor(AActor* InteractingActor) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Door")
 	void SetOpen(bool bNewOpen);
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Door")
+	void BindInteractable(UCampusInteractableComponent* Interactable);
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
 	UFUNCTION()
 	void HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
-	void RefreshInteractionText() const;
+	void TravelToLevel();
+	bool HasRequiredItem(AActor* InteractingActor) const;
+	void RefreshInteractionText(AActor* InteractingActor = nullptr) const;
+	FVector ResolveOpenPivotLocalOffset() const;
+	void MakeOwnerMovable() const;
 
 	UPROPERTY()
 	TObjectPtr<UCampusInteractableComponent> BoundInteractable;
+
+	FVector ClosedOwnerLocation;
+	FRotator ClosedOwnerRotation;
+	FVector CachedOpenPivotLocalOffset;
+	float OpenElapsedSeconds;
+	bool bOpeningOwner;
+	bool bTravelQueued;
 };

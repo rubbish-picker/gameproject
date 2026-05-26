@@ -50,6 +50,9 @@ public:
 	float ExamSeatedEyeHeight;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
+	float CrouchCameraInterpSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")
 	float WalkBobAmplitude;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Camera")

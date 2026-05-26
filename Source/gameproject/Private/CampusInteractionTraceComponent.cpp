@@ -1,13 +1,17 @@
 #include "CampusInteractionTraceComponent.h"
 
+#include "CampusDoorComponent.h"
 #include "Camera/CameraComponent.h"
 #include "CampusInteractableComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 
 UCampusInteractionTraceComponent::UCampusInteractionTraceComponent()
 	: TraceDistance(350.0f)
 	, TraceChannel(ECC_Visibility)
+	, bAllowNearbyFallback(true)
+	, NearbyInteractionRadius(120.0f)
 {
 	PrimaryComponentTick.bCanEverTick = true;
 }
@@ -26,7 +30,20 @@ void UCampusInteractionTraceComponent::TickComponent(float DeltaTime, ELevelTick
 
 FText UCampusInteractionTraceComponent::GetFocusedInteractionText() const
 {
-	return FocusedInteractable ? FocusedInteractable->InteractionText : FText::GetEmpty();
+	if (!FocusedInteractable)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (const AActor* FocusedActor = FocusedInteractable->GetOwner())
+	{
+		if (const UCampusDoorComponent* DoorComponent = FocusedActor->FindComponentByClass<UCampusDoorComponent>())
+		{
+			return DoorComponent->GetInteractionTextFor(GetOwner());
+		}
+	}
+
+	return FocusedInteractable->InteractionText;
 }
 
 bool UCampusInteractionTraceComponent::TryInteract()
@@ -68,7 +85,55 @@ void UCampusInteractionTraceComponent::UpdateFocusedInteractable()
 		}
 	}
 
+	if (!NewInteractable && bAllowNearbyFallback)
+	{
+		NewInteractable = FindNearbyInteractable(Owner);
+	}
+
 	SetFocusedInteractable(NewInteractable);
+}
+
+UCampusInteractableComponent* UCampusInteractionTraceComponent::FindNearbyInteractable(AActor* Owner) const
+{
+	if (!Owner || NearbyInteractionRadius <= 0.0f)
+	{
+		return nullptr;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+
+	UCampusInteractableComponent* BestInteractable = nullptr;
+	float BestDistanceSquared = FMath::Square(NearbyInteractionRadius);
+	const FVector OwnerLocation = Owner->GetActorLocation();
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor || Actor == Owner)
+		{
+			continue;
+		}
+
+		UCampusInteractableComponent* Candidate = Actor->FindComponentByClass<UCampusInteractableComponent>();
+		if (!Candidate || !Candidate->CanInteract(Owner))
+		{
+			continue;
+		}
+
+		const float DistanceSquared = FVector::DistSquared(OwnerLocation, Actor->GetActorLocation());
+		if (DistanceSquared <= BestDistanceSquared)
+		{
+			BestDistanceSquared = DistanceSquared;
+			BestInteractable = Candidate;
+		}
+	}
+
+	return BestInteractable;
 }
 
 void UCampusInteractionTraceComponent::SetFocusedInteractable(UCampusInteractableComponent* NewInteractable)

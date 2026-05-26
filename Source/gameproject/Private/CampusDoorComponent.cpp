@@ -2,6 +2,13 @@
 
 #include "CampusInteractableComponent.h"
 #include "CampusInventoryComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 
 UCampusDoorComponent::UCampusDoorComponent()
 	: InteractionText(NSLOCTEXT("CampusHorror", "DoorInteractionText", "开门"))
@@ -10,9 +17,22 @@ UCampusDoorComponent::UCampusDoorComponent()
 	, bConsumeRequiredItem(false)
 	, bAutoBindInteractable(true)
 	, bDisableCollisionOnOpen(true)
+	, bAnimateOwnerOnOpen(false)
+	, OpenYawDegrees(92.0f)
+	, bUseMeshBoundsAsOpenPivot(true)
+	, BoundsOpenPivotSide(-1.0f)
+	, OpenPivotLocalOffset(FVector::ZeroVector)
+	, OpenTravelDelaySeconds(0.75f)
+	, TravelLevelName(NAME_None)
 	, bIsOpen(false)
+	, ClosedOwnerLocation(FVector::ZeroVector)
+	, CachedOpenPivotLocalOffset(FVector::ZeroVector)
+	, OpenElapsedSeconds(0.0f)
+	, bOpeningOwner(false)
+	, bTravelQueued(false)
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 void UCampusDoorComponent::BeginPlay()
@@ -21,12 +41,39 @@ void UCampusDoorComponent::BeginPlay()
 
 	if (bAutoBindInteractable)
 	{
-		BoundInteractable = GetOwner()->FindComponentByClass<UCampusInteractableComponent>();
-		if (BoundInteractable)
-		{
-			BoundInteractable->OnInteracted.AddDynamic(this, &UCampusDoorComponent::HandleInteracted);
-			RefreshInteractionText();
-		}
+		BindInteractable(GetOwner()->FindComponentByClass<UCampusInteractableComponent>());
+	}
+
+	if (const AActor* Owner = GetOwner())
+	{
+		ClosedOwnerLocation = Owner->GetActorLocation();
+		ClosedOwnerRotation = Owner->GetActorRotation();
+	}
+}
+
+void UCampusDoorComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	AActor* Owner = GetOwner();
+	if (!Owner || !bOpeningOwner)
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	OpenElapsedSeconds += DeltaTime;
+	const float Alpha = FMath::Clamp(OpenElapsedSeconds / FMath::Max(OpenTravelDelaySeconds, 0.05f), 0.0f, 1.0f);
+	const float SmoothAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
+	const FRotator NewRotation = ClosedOwnerRotation + FRotator(0.0f, OpenYawDegrees * SmoothAlpha, 0.0f);
+	const FVector PivotWorld = ClosedOwnerLocation + ClosedOwnerRotation.RotateVector(CachedOpenPivotLocalOffset);
+	const FVector NewLocation = PivotWorld - NewRotation.RotateVector(CachedOpenPivotLocalOffset);
+	Owner->SetActorLocationAndRotation(NewLocation, NewRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	if (Alpha >= 1.0f)
+	{
+		bOpeningOwner = false;
+		SetComponentTickEnabled(false);
 	}
 }
 
@@ -37,17 +84,16 @@ bool UCampusDoorComponent::TryOpen(AActor* InteractingActor)
 		return true;
 	}
 
-	if (!RequiredItemId.IsNone())
+	if (!HasRequiredItem(InteractingActor))
 	{
-		UCampusInventoryComponent* Inventory = InteractingActor ? InteractingActor->FindComponentByClass<UCampusInventoryComponent>() : nullptr;
-		if (!Inventory || !Inventory->HasItem(RequiredItemId))
-		{
-			RefreshInteractionText();
-			OnDoorLocked.Broadcast(InteractingActor);
-			return false;
-		}
+		RefreshInteractionText(InteractingActor);
+		OnDoorLocked.Broadcast(InteractingActor);
+		return false;
+	}
 
-		if (bConsumeRequiredItem)
+	if (bConsumeRequiredItem && !RequiredItemId.IsNone())
+	{
+		if (UCampusInventoryComponent* Inventory = InteractingActor ? InteractingActor->FindComponentByClass<UCampusInventoryComponent>() : nullptr)
 		{
 			Inventory->RemoveItem(RequiredItemId);
 		}
@@ -56,6 +102,16 @@ bool UCampusDoorComponent::TryOpen(AActor* InteractingActor)
 	SetOpen(true);
 	OnDoorOpened.Broadcast(InteractingActor);
 	return true;
+}
+
+FText UCampusDoorComponent::GetInteractionTextFor(AActor* InteractingActor) const
+{
+	if (bIsOpen)
+	{
+		return FText::GetEmpty();
+	}
+
+	return HasRequiredItem(InteractingActor) ? InteractionText : LockedInteractionText;
 }
 
 void UCampusDoorComponent::SetOpen(bool bNewOpen)
@@ -75,6 +131,53 @@ void UCampusDoorComponent::SetOpen(bool bNewOpen)
 		BoundInteractable->bCanInteract = !bIsOpen;
 		BoundInteractable->InteractionText = bIsOpen ? FText::GetEmpty() : InteractionText;
 	}
+
+	if (bIsOpen && bAnimateOwnerOnOpen)
+	{
+		if (const AActor* Owner = GetOwner())
+		{
+			MakeOwnerMovable();
+			ClosedOwnerLocation = Owner->GetActorLocation();
+			ClosedOwnerRotation = Owner->GetActorRotation();
+			CachedOpenPivotLocalOffset = ResolveOpenPivotLocalOffset();
+		}
+		OpenElapsedSeconds = 0.0f;
+		bOpeningOwner = true;
+		SetComponentTickEnabled(true);
+	}
+
+	if (bIsOpen && !TravelLevelName.IsNone() && !bTravelQueued)
+	{
+		bTravelQueued = true;
+		if (UWorld* World = GetWorld())
+		{
+			if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
+			{
+				if (APlayerCameraManager* CameraManager = PlayerController->PlayerCameraManager)
+				{
+					CameraManager->StartCameraFade(0.0f, 1.0f, FMath::Max(OpenTravelDelaySeconds, 0.05f), FLinearColor::Black, false, true);
+				}
+			}
+
+			FTimerHandle TravelTimerHandle;
+			World->GetTimerManager().SetTimer(TravelTimerHandle, this, &UCampusDoorComponent::TravelToLevel, FMath::Max(OpenTravelDelaySeconds, 0.05f), false);
+		}
+	}
+}
+
+void UCampusDoorComponent::BindInteractable(UCampusInteractableComponent* Interactable)
+{
+	if (BoundInteractable)
+	{
+		BoundInteractable->OnInteracted.RemoveDynamic(this, &UCampusDoorComponent::HandleInteracted);
+	}
+
+	BoundInteractable = Interactable;
+	if (BoundInteractable)
+	{
+		BoundInteractable->OnInteracted.AddDynamic(this, &UCampusDoorComponent::HandleInteracted);
+		RefreshInteractionText();
+	}
 }
 
 void UCampusDoorComponent::HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
@@ -82,7 +185,26 @@ void UCampusDoorComponent::HandleInteracted(AActor* InteractingActor, UCampusInt
 	TryOpen(InteractingActor);
 }
 
-void UCampusDoorComponent::RefreshInteractionText() const
+void UCampusDoorComponent::TravelToLevel()
+{
+	if (!TravelLevelName.IsNone())
+	{
+		UGameplayStatics::OpenLevel(this, TravelLevelName);
+	}
+}
+
+bool UCampusDoorComponent::HasRequiredItem(AActor* InteractingActor) const
+{
+	if (RequiredItemId.IsNone())
+	{
+		return true;
+	}
+
+	const UCampusInventoryComponent* Inventory = InteractingActor ? InteractingActor->FindComponentByClass<UCampusInventoryComponent>() : nullptr;
+	return Inventory && Inventory->HasItem(RequiredItemId);
+}
+
+void UCampusDoorComponent::RefreshInteractionText(AActor* InteractingActor) const
 {
 	if (!BoundInteractable)
 	{
@@ -90,5 +212,58 @@ void UCampusDoorComponent::RefreshInteractionText() const
 	}
 
 	BoundInteractable->bCanInteract = !bIsOpen;
-	BoundInteractable->InteractionText = bIsOpen ? FText::GetEmpty() : (RequiredItemId.IsNone() ? InteractionText : LockedInteractionText);
+	BoundInteractable->InteractionText = GetInteractionTextFor(InteractingActor);
+}
+
+FVector UCampusDoorComponent::ResolveOpenPivotLocalOffset() const
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || !bUseMeshBoundsAsOpenPivot)
+	{
+		return OpenPivotLocalOffset;
+	}
+
+	const UStaticMeshComponent* MeshComponent = Owner->FindComponentByClass<UStaticMeshComponent>();
+	if (!MeshComponent || !MeshComponent->GetStaticMesh())
+	{
+		return OpenPivotLocalOffset;
+	}
+
+	FVector LocalMin;
+	FVector LocalMax;
+	MeshComponent->GetLocalBounds(LocalMin, LocalMax);
+
+	const FVector LocalSize = LocalMax - LocalMin;
+	const float PivotSide = BoundsOpenPivotSide < 0.0f ? -1.0f : 1.0f;
+	FVector MeshLocalPivot = (LocalMin + LocalMax) * 0.5f;
+	if (FMath::Abs(LocalSize.X) >= FMath::Abs(LocalSize.Y))
+	{
+		MeshLocalPivot.X = PivotSide < 0.0f ? LocalMin.X : LocalMax.X;
+	}
+	else
+	{
+		MeshLocalPivot.Y = PivotSide < 0.0f ? LocalMin.Y : LocalMax.Y;
+	}
+
+	const FTransform MeshToOwner = MeshComponent->GetComponentTransform().GetRelativeTransform(Owner->GetActorTransform());
+	return MeshToOwner.TransformPosition(MeshLocalPivot);
+}
+
+void UCampusDoorComponent::MakeOwnerMovable() const
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	TArray<USceneComponent*> SceneComponents;
+	Owner->GetComponents<USceneComponent>(SceneComponents);
+	for (USceneComponent* SceneComponent : SceneComponents)
+	{
+		if (SceneComponent)
+		{
+			SceneComponent->SetMobility(EComponentMobility::Movable);
+		}
+	}
 }

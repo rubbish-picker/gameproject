@@ -23,6 +23,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
 	TEnumAsByte<ECollisionChannel> TraceChannel;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
+	bool bAllowNearbyFallback;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction", meta = (ClampMin = "0.0"))
+	float NearbyInteractionRadius;
+
 	UPROPERTY(BlueprintAssignable, Category = "Campus Horror|Interaction")
 	FFocusedInteractableChangedSignature OnFocusedInteractableChanged;
 
@@ -41,6 +47,7 @@ protected:
 
 private:
 	void UpdateFocusedInteractable();
+	UCampusInteractableComponent* FindNearbyInteractable(AActor* Owner) const;
 	void SetFocusedInteractable(UCampusInteractableComponent* NewInteractable);
 	bool GetTraceView(FVector& OutLocation, FRotator& OutRotation) const;
 
