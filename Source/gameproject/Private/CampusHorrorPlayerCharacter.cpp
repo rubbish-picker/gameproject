@@ -29,7 +29,7 @@ ACampusHorrorPlayerCharacter::ACampusHorrorPlayerCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
+	GetCapsuleComponent()->InitCapsuleSize(30.0f, 96.0f);
 
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
@@ -71,6 +71,7 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 	NormalFOV = 88.0f;
 	SprintFOV = 96.0f;
 
+	GetCapsuleComponent()->SetCapsuleSize(30.0f, 96.0f);
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->MaxAcceleration = 1450.0f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 1700.0f;
@@ -192,6 +193,36 @@ void ACampusHorrorPlayerCharacter::StartCrouch()
 void ACampusHorrorPlayerCharacter::StopCrouch()
 {
 	UnCrouch();
+}
+
+void ACampusHorrorPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	if (!FirstPersonCamera)
+	{
+		return;
+	}
+
+	BaseCameraRelativeLocation.Z += ScaledHalfHeightAdjust;
+	FVector CameraLocation = FirstPersonCamera->GetRelativeLocation();
+	CameraLocation.Z += ScaledHalfHeightAdjust;
+	FirstPersonCamera->SetRelativeLocation(CameraLocation);
+}
+
+void ACampusHorrorPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	if (!FirstPersonCamera)
+	{
+		return;
+	}
+
+	BaseCameraRelativeLocation.Z -= ScaledHalfHeightAdjust;
+	FVector CameraLocation = FirstPersonCamera->GetRelativeLocation();
+	CameraLocation.Z -= ScaledHalfHeightAdjust;
+	FirstPersonCamera->SetRelativeLocation(CameraLocation);
 }
 
 void ACampusHorrorPlayerCharacter::HandleInteractInput()

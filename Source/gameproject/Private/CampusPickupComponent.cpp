@@ -19,7 +19,7 @@ UCampusPickupComponent::UCampusPickupComponent()
 	, bAutoBindInteractable(true)
 	, bAnimatePickupToPicker(true)
 	, PickupFlyDuration(0.38f)
-	, PickupFlyArcHeight(48.0f)
+	, PickupFlyArcHeight(0.0f)
 	, PickupElapsedSeconds(0.0f)
 	, bPickupInProgress(false)
 {
@@ -52,7 +52,10 @@ void UCampusPickupComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	const float Alpha = FMath::Clamp(PickupElapsedSeconds / FMath::Max(PickupFlyDuration, 0.05f), 0.0f, 1.0f);
 	const float SmoothAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.2f);
 	FVector NewVisualCenter = FMath::Lerp(PickupStartVisualCenter, PickupTargetVisualCenter, SmoothAlpha);
-	NewVisualCenter.Z += FMath::Sin(SmoothAlpha * PI) * PickupFlyArcHeight;
+	if (!FMath::IsNearlyZero(PickupFlyArcHeight))
+	{
+		NewVisualCenter.Z += FMath::Sin(SmoothAlpha * PI) * PickupFlyArcHeight;
+	}
 	const FVector NewScale = FMath::Lerp(PickupStartScale, PickupStartScale * 0.12f, SmoothAlpha);
 	const FVector ScaleRatio(
 		FMath::IsNearlyZero(PickupStartScale.X) ? 1.0f : NewScale.X / PickupStartScale.X,

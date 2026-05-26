@@ -58,6 +58,7 @@ private:
 	void CacheLightState(ULightComponent* LightComponent);
 	void RestoreBaseLighting();
 	void ApplyLightingPreset(const FLinearColor& LightColor, float IntensityMultiplier);
+	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);

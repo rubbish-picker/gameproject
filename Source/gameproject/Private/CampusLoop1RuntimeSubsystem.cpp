@@ -9,6 +9,7 @@
 #include "CampusPickupComponent.h"
 #include "CampusVisionDetectorComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -53,6 +54,34 @@ FRotator CampusLookAtYaw(const FVector& From, const FVector& To)
 FRotator CampusLookAtView(const FVector& From, const FVector& To)
 {
 	return (To - From).Rotation();
+}
+
+bool CampusActorMatchesAnyToken(const AActor* Actor, const TArray<FString>& Tokens)
+{
+	if (!Actor)
+	{
+		return false;
+	}
+
+	FString SearchText = Actor->GetName() + TEXT(" ") + Actor->GetActorNameOrLabel();
+	if (const UStaticMeshComponent* StaticMeshComponent = Actor->FindComponentByClass<UStaticMeshComponent>())
+	{
+		if (const UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
+		{
+			SearchText += TEXT(" ");
+			SearchText += StaticMesh->GetName();
+		}
+	}
+
+	for (const FString& Token : Tokens)
+	{
+		if (SearchText.Contains(Token, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 }
 
@@ -245,6 +274,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 	const FString MapName = World->GetMapName();
 	if (MapName.Contains(TEXT("inclassroom")))
 	{
+		ApplyClassroomTraversalCollision();
 		switch (LoopState)
 		{
 		case ECampusLoopState::Loop1_Normal:
@@ -461,6 +491,45 @@ void UCampusLoop1RuntimeSubsystem::ApplyLightingPreset(const FLinearColor& Light
 	}
 }
 
+void UCampusLoop1RuntimeSubsystem::ApplyClassroomTraversalCollision() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const TArray<FString> PawnIgnoredClutterTokens = {
+		TEXT("Chair_"),
+		TEXT("SM_Office_Supplies"),
+		TEXT("SM_Stationary"),
+		TEXT("Book"),
+		TEXT("Paper")
+	};
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!CampusActorMatchesAnyToken(Actor, PawnIgnoredClutterTokens))
+		{
+			continue;
+		}
+
+		TArray<UPrimitiveComponent*> PrimitiveComponents;
+		Actor->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+		for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+		{
+			if (!PrimitiveComponent)
+			{
+				continue;
+			}
+
+			PrimitiveComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		}
+	}
+}
+
 void UCampusLoop1RuntimeSubsystem::RestoreGameInput() const
 {
 	UWorld* World = GetWorld();
@@ -541,6 +610,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 		Loop2PlacedKeyPickup->ItemId = FName(TEXT("ClassroomKey"));
 		Loop2PlacedKeyPickup->Count = 1;
 		Loop2PlacedKeyPickup->bDestroyOwnerAfterPickup = true;
+		Loop2PlacedKeyPickup->PickupFlyArcHeight = 0.0f;
 		Loop2PlacedKeyPickup->BindInteractable(Loop2PlacedKeyInteractable);
 	}
 }
