@@ -22,6 +22,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision", meta = (ClampMin = "1.0", ClampMax = "179.0"))
 	float HorizontalAngleDegrees;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision", meta = (ClampMin = "1.0", ClampMax = "179.0"))
+	float VerticalAngleDegrees;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
 	float EyeHeightOffset;
 
@@ -33,6 +36,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
 	TEnumAsByte<ECollisionChannel> TraceChannel;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
+	bool bUseTargetEyePointOnly;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision", meta = (ClampMin = "0.0"))
+	float CrouchedEyePointLowerAmount;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CrouchedBodySampleHeightAlpha;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
 	bool bAutoStart;
@@ -62,6 +74,9 @@ protected:
 private:
 	void EvaluatePlayerPawn();
 	FVector GetEyeLocation() const;
+	bool IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const;
+	bool HasLineOfSightToPoint(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor) const;
+	void BuildTargetSamplePoints(AActor* TargetActor, TArray<FVector>& OutSamplePoints) const;
 
 	FTimerHandle DetectionTimerHandle;
 

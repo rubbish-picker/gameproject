@@ -6,11 +6,12 @@
 #include "CampusLoop1RuntimeSubsystem.generated.h"
 
 class UCampusLoop1ExamWidget;
+class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
 class ACampusLoop2DoorActor;
 class ACampusLoop2KeyPickupActor;
-class ACampusLoop2TeacherActor;
 class ULightComponent;
+class USpotLightComponent;
 
 UCLASS()
 class GAMEPROJECT_API UCampusLoop1RuntimeSubsystem : public UWorldSubsystem
@@ -43,9 +44,16 @@ private:
 	UFUNCTION()
 	void HandleChaserCaught(AActor* CaughtActor);
 
+	UFUNCTION()
+	void HandleTeacherTargetSpotted(AActor* TargetActor);
+
+	UFUNCTION()
+	void HandleTeacherTargetLost(AActor* TargetActor);
+
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
+	void ResetPlayerFromTeacherVision();
 	void StopActiveChaser();
 	void CacheLightState(ULightComponent* LightComponent);
 	void RestoreBaseLighting();
@@ -54,6 +62,10 @@ private:
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
 	void EnsureLoop2Actors();
+	void EnsureLoop2TeacherVision();
+	void DisableLoop2TeacherVision();
+	void UpdateLoop2TeacherSweep();
+	AActor* FindLoopTeacherActor() const;
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
@@ -62,7 +74,13 @@ private:
 	TObjectPtr<ACampusChaserCharacter> ActiveChaser;
 
 	UPROPERTY()
-	TObjectPtr<ACampusLoop2TeacherActor> RuntimeTeacher;
+	TObjectPtr<AActor> LoopTeacherActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusVisionDetectorComponent> LoopTeacherVisionDetector;
+
+	UPROPERTY()
+	TObjectPtr<USpotLightComponent> LoopTeacherVisionBeam;
 
 	UPROPERTY()
 	TObjectPtr<ACampusLoop2KeyPickupActor> RuntimeKey;
@@ -80,6 +98,14 @@ private:
 	bool bHasCachedPlayerStart = false;
 
 	TMap<TWeakObjectPtr<ULightComponent>, FCampusCachedLightState> CachedLightStates;
+
+	FTimerHandle TeacherResetTimerHandle;
+	FTimerHandle TeacherSweepTimerHandle;
+	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
+	float TeacherCurrentSweepYaw = 0.0f;
+	float TeacherSweepDirection = 1.0f;
+	float TeacherVisionActivatedTime = 0.0f;
+	bool bTeacherResetQueued = false;
 
 	bool bStarted = false;
 };

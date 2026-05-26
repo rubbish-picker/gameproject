@@ -1,5 +1,7 @@
 #include "CampusVisionDetectorComponent.h"
 
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -7,10 +9,14 @@
 UCampusVisionDetectorComponent::UCampusVisionDetectorComponent()
 	: DetectionDistance(900.0f)
 	, HorizontalAngleDegrees(65.0f)
+	, VerticalAngleDegrees(48.0f)
 	, EyeHeightOffset(160.0f)
 	, DetectionInterval(0.1f)
 	, bRequireLineOfSight(true)
 	, TraceChannel(ECC_Visibility)
+	, bUseTargetEyePointOnly(false)
+	, CrouchedEyePointLowerAmount(18.0f)
+	, CrouchedBodySampleHeightAlpha(0.22f)
 	, bAutoStart(true)
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -58,37 +64,21 @@ bool UCampusVisionDetectorComponent::IsTargetVisible(AActor* TargetActor) const
 	}
 
 	const FVector EyeLocation = GetEyeLocation();
-	FVector TargetLocation = TargetActor->GetActorLocation();
-	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	TArray<FVector> SamplePoints;
+	BuildTargetSamplePoints(TargetActor, SamplePoints);
+	for (const FVector& SamplePoint : SamplePoints)
 	{
-		FRotator ViewRotation;
-		TargetPawn->GetActorEyesViewPoint(TargetLocation, ViewRotation);
-	}
-	const FVector ToTarget = TargetLocation - EyeLocation;
-	const float DistanceSquared = ToTarget.SizeSquared();
-	if (DistanceSquared > FMath::Square(DetectionDistance))
-	{
-		return false;
-	}
-
-	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal2D();
-	const FVector DirectionToTarget = ToTarget.GetSafeNormal2D();
-	const float HalfAngleRadians = FMath::DegreesToRadians(HorizontalAngleDegrees * 0.5f);
-	const float MinimumDot = FMath::Cos(HalfAngleRadians);
-	if (FVector::DotProduct(Forward, DirectionToTarget) < MinimumDot)
-	{
-		return false;
+		if (!IsPointInsideVisionCone(EyeLocation, SamplePoint))
+		{
+			continue;
+		}
+		if (!bRequireLineOfSight || HasLineOfSightToPoint(EyeLocation, SamplePoint, TargetActor))
+		{
+			return true;
+		}
 	}
 
-	if (!bRequireLineOfSight)
-	{
-		return true;
-	}
-
-	FHitResult Hit;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetector), false, Owner);
-	const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
-	return !bHit || Hit.GetActor() == TargetActor;
+	return false;
 }
 
 void UCampusVisionDetectorComponent::EvaluatePlayerPawn()
@@ -118,4 +108,106 @@ FVector UCampusVisionDetectorComponent::GetEyeLocation() const
 {
 	const AActor* Owner = GetOwner();
 	return Owner ? Owner->GetActorLocation() + FVector(0.0f, 0.0f, EyeHeightOffset) : FVector::ZeroVector;
+}
+
+bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return false;
+	}
+
+	const FVector ToTarget = TargetLocation - EyeLocation;
+	if (ToTarget.SizeSquared() > FMath::Square(DetectionDistance))
+	{
+		return false;
+	}
+
+	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal();
+	const FVector DirectionToTarget = ToTarget.GetSafeNormal();
+	if (Forward.IsNearlyZero() || DirectionToTarget.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const FVector FlatForward = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
+	const FVector FlatDirectionToTarget = FVector(DirectionToTarget.X, DirectionToTarget.Y, 0.0f).GetSafeNormal();
+	if (FlatForward.IsNearlyZero() || FlatDirectionToTarget.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const float HalfHorizontalAngleRadians = FMath::DegreesToRadians(HorizontalAngleDegrees * 0.5f);
+	if (FVector::DotProduct(FlatForward, FlatDirectionToTarget) < FMath::Cos(HalfHorizontalAngleRadians))
+	{
+		return false;
+	}
+
+	const float VerticalAngleRadians = FMath::Abs(FMath::Atan2(ToTarget.Z, FVector(ToTarget.X, ToTarget.Y, 0.0f).Size()));
+	const float HalfVerticalAngleRadians = FMath::DegreesToRadians(VerticalAngleDegrees * 0.5f);
+	return VerticalAngleRadians <= HalfVerticalAngleRadians;
+}
+
+bool UCampusVisionDetectorComponent::HasLineOfSightToPoint(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor) const
+{
+	const AActor* Owner = GetOwner();
+	const UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		return false;
+	}
+
+	FHitResult Hit;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetector), false, Owner);
+	QueryParams.AddIgnoredActor(Owner);
+	const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+	if (!bHit)
+	{
+		return true;
+	}
+
+	AActor* HitActor = Hit.GetActor();
+	return HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
+}
+
+void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor, TArray<FVector>& OutSamplePoints) const
+{
+	OutSamplePoints.Reset();
+	if (!TargetActor)
+	{
+		return;
+	}
+
+	FVector EyePoint = TargetActor->GetActorLocation();
+	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	{
+		FRotator ViewRotation;
+		TargetPawn->GetActorEyesViewPoint(EyePoint, ViewRotation);
+		if (const ACharacter* TargetCharacter = Cast<ACharacter>(TargetPawn); TargetCharacter && TargetCharacter->bIsCrouched)
+		{
+			EyePoint.Z -= CrouchedEyePointLowerAmount;
+		}
+	}
+	OutSamplePoints.Add(EyePoint);
+
+	if (bUseTargetEyePointOnly)
+	{
+		return;
+	}
+
+	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	{
+		if (const UCapsuleComponent* Capsule = TargetPawn->FindComponentByClass<UCapsuleComponent>())
+		{
+			const FVector ActorLocation = TargetPawn->GetActorLocation();
+			const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+			const ACharacter* TargetCharacter = Cast<ACharacter>(TargetPawn);
+			const float HeightAlpha = TargetCharacter && TargetCharacter->bIsCrouched ? CrouchedBodySampleHeightAlpha : 0.35f;
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, FMath::Clamp(HalfHeight * HeightAlpha, 18.0f, 65.0f)));
+			return;
+		}
+	}
+
+	OutSamplePoints.Add(TargetActor->GetActorLocation());
 }
