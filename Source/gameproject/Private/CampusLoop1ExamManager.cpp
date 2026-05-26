@@ -14,7 +14,7 @@ ACampusLoop1ExamManager::ACampusLoop1ExamManager()
 	, TimeLimitSeconds(20.0f)
 	, StartDelaySeconds(0.8f)
 	, Loop1StartLocation(FVector(430.0f, 160.0f, 92.0f))
-	, bApplyLoop2Lighting(true)
+	, bApplyLoop2Lighting(false)
 	, Loop2LightColor(FLinearColor(1.0f, 0.08f, 0.03f, 1.0f))
 	, Loop2LightIntensityMultiplier(0.35f)
 {
@@ -116,31 +116,4 @@ void ACampusLoop1ExamManager::ResetPlayerToStart()
 
 void ACampusLoop1ExamManager::ApplyLoop2State()
 {
-	if (!bApplyLoop2Lighting)
-	{
-		return;
-	}
-
-	TArray<AActor*> AllActors;
-	UGameplayStatics::GetAllActorsOfClass(this, AActor::StaticClass(), AllActors);
-	for (AActor* Actor : AllActors)
-	{
-		if (!Actor)
-		{
-			continue;
-		}
-
-		TArray<ULightComponent*> LightComponents;
-		Actor->GetComponents<ULightComponent>(LightComponents);
-		for (ULightComponent* LightComponent : LightComponents)
-		{
-			if (!LightComponent)
-			{
-				continue;
-			}
-
-			LightComponent->SetLightColor(Loop2LightColor);
-			LightComponent->SetIntensity(LightComponent->Intensity * Loop2LightIntensityMultiplier);
-		}
-	}
 }

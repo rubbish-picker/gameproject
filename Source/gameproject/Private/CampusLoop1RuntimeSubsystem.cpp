@@ -8,9 +8,13 @@
 #include "CampusLoopStateSubsystem.h"
 #include "CampusPickupComponent.h"
 #include "CampusVisionDetectorComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
@@ -31,8 +35,12 @@ const FVector CampusLoop1AfterExamLocation(430.0f, 160.0f, 92.0f);
 const TCHAR* CampusLoop2PlacedKeyLabel = TEXT("SM_Keys_c");
 const TCHAR* CampusLoop2DoorLabels[] = { TEXT("Door_01_SM"), TEXT("Door_01_SM2") };
 const FName CampusLoop2HallwayLevelName(TEXT("/Game/zoulang"));
-const FLinearColor CampusLoop2LightColor(1.0f, 0.04f, 0.02f, 1.0f);
-constexpr float CampusLoop2LightIntensityMultiplier = 0.28f;
+const FLinearColor CampusLoop2LightColor(0.95f, 0.28f, 0.13f, 1.0f);
+constexpr float CampusLoop2LightIntensityMultiplier = 0.48f;
+const FLinearColor CampusLoop2AmbientColor(0.24f, 0.34f, 0.55f, 1.0f);
+const FLinearColor CampusLoop2PracticalLightColor(1.0f, 0.58f, 0.34f, 1.0f);
+const FLinearColor CampusLoop2DangerLightColor(1.0f, 0.04f, 0.015f, 1.0f);
+const FName CampusTraversalCollisionComponentName(TEXT("CampusTraversalCollision"));
 constexpr float CampusLoop2TeacherDetectionDistance = 1150.0f;
 constexpr float CampusLoop2TeacherHorizontalAngle = 70.0f;
 constexpr float CampusLoop2TeacherVerticalAngle = 52.0f;
@@ -288,7 +296,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			StopActiveChaser();
 			EnsureLoop2Actors();
 			EnsureLoop2TeacherVision();
-			ApplyLightingPreset(CampusLoop2LightColor, CampusLoop2LightIntensityMultiplier);
+			ApplyLoop2LightingPreset();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
@@ -315,7 +323,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			break;
 		case ECampusLoopState::Loop2_StealthChase:
 			DisableLoop2TeacherVision();
-			ApplyLightingPreset(CampusLoop2LightColor, CampusLoop2LightIntensityMultiplier);
+			ApplyLoop2LightingPreset();
 			StartHallwayEscape();
 			RestoreGameInput();
 			break;
@@ -409,6 +417,25 @@ void UCampusLoop1RuntimeSubsystem::CacheLightState(ULightComponent* LightCompone
 	CachedState.Mobility = LightComponent->Mobility;
 }
 
+void UCampusLoop1RuntimeSubsystem::CacheSkyLightState(USkyLightComponent* SkyLightComponent)
+{
+	if (!SkyLightComponent)
+	{
+		return;
+	}
+
+	const TWeakObjectPtr<USkyLightComponent> SkyLightKey(SkyLightComponent);
+	if (CachedSkyLightStates.Contains(SkyLightKey))
+	{
+		return;
+	}
+
+	FCampusCachedSkyLightState& CachedState = CachedSkyLightStates.Add(SkyLightKey);
+	CachedState.LightColor = SkyLightComponent->GetLightColor();
+	CachedState.Intensity = SkyLightComponent->Intensity;
+	CachedState.Mobility = SkyLightComponent->Mobility;
+}
+
 void UCampusLoop1RuntimeSubsystem::RestoreBaseLighting()
 {
 	UWorld* World = GetWorld();
@@ -424,6 +451,28 @@ void UCampusLoop1RuntimeSubsystem::RestoreBaseLighting()
 		if (!Actor)
 		{
 			continue;
+		}
+
+		TArray<USkyLightComponent*> SkyLightComponents;
+		Actor->GetComponents<USkyLightComponent>(SkyLightComponents);
+		for (USkyLightComponent* SkyLightComponent : SkyLightComponents)
+		{
+			if (!SkyLightComponent)
+			{
+				continue;
+			}
+
+			CacheSkyLightState(SkyLightComponent);
+			const TWeakObjectPtr<USkyLightComponent> SkyLightKey(SkyLightComponent);
+			const FCampusCachedSkyLightState* CachedState = CachedSkyLightStates.Find(SkyLightKey);
+			if (!CachedState)
+			{
+				continue;
+			}
+
+			SkyLightComponent->SetMobility(CachedState->Mobility);
+			SkyLightComponent->SetLightColor(CachedState->LightColor);
+			SkyLightComponent->SetIntensity(CachedState->Intensity);
 		}
 
 		TArray<ULightComponent*> LightComponents;
@@ -485,8 +534,94 @@ void UCampusLoop1RuntimeSubsystem::ApplyLightingPreset(const FLinearColor& Light
 			}
 
 			LightComponent->SetMobility(EComponentMobility::Movable);
-			LightComponent->SetLightColor(LightColor);
+			const FLinearColor GradedLightColor = CachedState->LightColor * 0.55f + LightColor * 0.45f;
+			LightComponent->SetLightColor(GradedLightColor);
 			LightComponent->SetIntensity(CachedState->Intensity * IntensityMultiplier);
+		}
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::ApplyLoop2LightingPreset()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		TArray<USkyLightComponent*> SkyLightComponents;
+		Actor->GetComponents<USkyLightComponent>(SkyLightComponents);
+		for (USkyLightComponent* SkyLightComponent : SkyLightComponents)
+		{
+			if (!SkyLightComponent)
+			{
+				continue;
+			}
+
+			CacheSkyLightState(SkyLightComponent);
+			const TWeakObjectPtr<USkyLightComponent> SkyLightKey(SkyLightComponent);
+			const FCampusCachedSkyLightState* CachedState = CachedSkyLightStates.Find(SkyLightKey);
+			if (!CachedState)
+			{
+				continue;
+			}
+
+			SkyLightComponent->SetMobility(EComponentMobility::Movable);
+			SkyLightComponent->SetLightColor(CampusLoop2AmbientColor);
+			SkyLightComponent->SetIntensity(CachedState->Intensity * 0.32f);
+		}
+
+		TArray<ULightComponent*> LightComponents;
+		Actor->GetComponents<ULightComponent>(LightComponents);
+		for (ULightComponent* LightComponent : LightComponents)
+		{
+			if (!LightComponent || LightComponent == LoopTeacherVisionBeam)
+			{
+				continue;
+			}
+
+			CacheLightState(LightComponent);
+			const TWeakObjectPtr<ULightComponent> LightKey(LightComponent);
+			const FCampusCachedLightState* CachedState = CachedLightStates.Find(LightKey);
+			if (!CachedState)
+			{
+				continue;
+			}
+
+			LightComponent->SetMobility(EComponentMobility::Movable);
+			if (Cast<UDirectionalLightComponent>(LightComponent))
+			{
+				const FLinearColor MoonlitWarmth = CachedState->LightColor * 0.35f + FLinearColor(0.52f, 0.66f, 0.88f, 1.0f) * 0.65f;
+				LightComponent->SetLightColor(MoonlitWarmth);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.36f);
+			}
+			else if (Cast<USpotLightComponent>(LightComponent))
+			{
+				const FLinearColor PracticalColor = CachedState->LightColor * 0.40f + CampusLoop2PracticalLightColor * 0.60f;
+				LightComponent->SetLightColor(PracticalColor);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.62f);
+			}
+			else if (Cast<UPointLightComponent>(LightComponent))
+			{
+				const FLinearColor PracticalColor = CachedState->LightColor * 0.55f + CampusLoop2LightColor * 0.45f;
+				LightComponent->SetLightColor(PracticalColor);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.42f);
+			}
+			else
+			{
+				const FLinearColor GradedLightColor = CachedState->LightColor * 0.70f + CampusLoop2LightColor * 0.30f;
+				LightComponent->SetLightColor(GradedLightColor);
+				LightComponent->SetIntensity(CachedState->Intensity * CampusLoop2LightIntensityMultiplier);
+			}
 		}
 	}
 }
@@ -518,6 +653,9 @@ void UCampusLoop1RuntimeSubsystem::ApplyClassroomTraversalCollision() const
 
 		TArray<UPrimitiveComponent*> PrimitiveComponents;
 		Actor->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+		FVector BoundsOrigin = Actor->GetActorLocation();
+		FVector BoundsExtent = FVector::ZeroVector;
+		Actor->GetActorBounds(false, BoundsOrigin, BoundsExtent);
 		for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
 		{
 			if (!PrimitiveComponent)
@@ -526,6 +664,43 @@ void UCampusLoop1RuntimeSubsystem::ApplyClassroomTraversalCollision() const
 			}
 
 			PrimitiveComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		}
+
+		UBoxComponent* TraversalCollision = nullptr;
+		TArray<UBoxComponent*> BoxComponents;
+		Actor->GetComponents<UBoxComponent>(BoxComponents);
+		for (UBoxComponent* BoxComponent : BoxComponents)
+		{
+			if (BoxComponent && BoxComponent->GetFName() == CampusTraversalCollisionComponentName)
+			{
+				TraversalCollision = BoxComponent;
+				break;
+			}
+		}
+
+		if (!TraversalCollision)
+		{
+			TraversalCollision = NewObject<UBoxComponent>(Actor, CampusTraversalCollisionComponentName);
+			TraversalCollision->RegisterComponent();
+			Actor->AddInstanceComponent(TraversalCollision);
+		}
+
+		if (TraversalCollision)
+		{
+			TraversalCollision->SetMobility(EComponentMobility::Movable);
+			TraversalCollision->AttachToComponent(Actor->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			TraversalCollision->SetWorldLocation(BoundsOrigin);
+			const FVector TraversalExtent(
+				FMath::Clamp(BoundsExtent.X * 0.46f, 5.0f, 30.0f),
+				FMath::Clamp(BoundsExtent.Y * 0.46f, 5.0f, 30.0f),
+				FMath::Clamp(BoundsExtent.Z * 0.72f, 4.0f, 72.0f));
+			TraversalCollision->SetBoxExtent(TraversalExtent, false);
+			TraversalCollision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			TraversalCollision->SetCollisionObjectType(ECC_WorldStatic);
+			TraversalCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+			TraversalCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			TraversalCollision->SetGenerateOverlapEvents(false);
+			TraversalCollision->SetHiddenInGame(true);
 		}
 	}
 }
@@ -746,12 +921,12 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		LoopTeacherVisionBeam->SetRelativeLocation(FVector(0.0f, 0.0f, CampusLoop2TeacherEyeHeightOffset));
 		LoopTeacherVisionBeam->SetRelativeRotation(FRotator(-7.5f, 0.0f, 0.0f));
 		LoopTeacherVisionBeam->SetMobility(EComponentMobility::Movable);
-		LoopTeacherVisionBeam->SetLightColor(FLinearColor(1.0f, 0.0f, 0.0f));
-		LoopTeacherVisionBeam->SetIntensity(18000.0f);
+		LoopTeacherVisionBeam->SetLightColor(CampusLoop2DangerLightColor);
+		LoopTeacherVisionBeam->SetIntensity(12000.0f);
 		LoopTeacherVisionBeam->SetAttenuationRadius(CampusLoop2TeacherDetectionDistance);
 		LoopTeacherVisionBeam->SetInnerConeAngle(FMath::Max(8.0f, CampusLoop2TeacherHorizontalAngle * 0.22f));
 		LoopTeacherVisionBeam->SetOuterConeAngle(CampusLoop2TeacherHorizontalAngle * 0.5f);
-		LoopTeacherVisionBeam->SetVolumetricScatteringIntensity(5.5f);
+		LoopTeacherVisionBeam->SetVolumetricScatteringIntensity(3.2f);
 		LoopTeacherVisionBeam->SetCastShadows(true);
 		LoopTeacherVisionBeam->SetVisibility(true, true);
 	}

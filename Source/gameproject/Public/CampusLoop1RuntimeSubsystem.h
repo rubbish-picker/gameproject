@@ -11,6 +11,7 @@ class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
 class ULightComponent;
+class USkyLightComponent;
 class USpotLightComponent;
 
 UCLASS()
@@ -23,6 +24,13 @@ public:
 
 private:
 	struct FCampusCachedLightState
+	{
+		FLinearColor LightColor = FLinearColor::White;
+		float Intensity = 0.0f;
+		EComponentMobility::Type Mobility = EComponentMobility::Static;
+	};
+
+	struct FCampusCachedSkyLightState
 	{
 		FLinearColor LightColor = FLinearColor::White;
 		float Intensity = 0.0f;
@@ -56,8 +64,10 @@ private:
 	void ResetPlayerFromTeacherVision();
 	void StopActiveChaser();
 	void CacheLightState(ULightComponent* LightComponent);
+	void CacheSkyLightState(USkyLightComponent* SkyLightComponent);
 	void RestoreBaseLighting();
 	void ApplyLightingPreset(const FLinearColor& LightColor, float IntensityMultiplier);
+	void ApplyLoop2LightingPreset();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
@@ -106,6 +116,7 @@ private:
 	bool bHasCachedPlayerStart = false;
 
 	TMap<TWeakObjectPtr<ULightComponent>, FCampusCachedLightState> CachedLightStates;
+	TMap<TWeakObjectPtr<USkyLightComponent>, FCampusCachedSkyLightState> CachedSkyLightStates;
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
