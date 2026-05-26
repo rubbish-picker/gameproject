@@ -7,8 +7,8 @@
 class UButton;
 class UBorder;
 class UCanvasPanel;
-class UHorizontalBox;
 class UProgressBar;
+class USizeBox;
 class UTextBlock;
 class UVerticalBox;
 
@@ -58,7 +58,10 @@ private:
 	void BroadcastExamCompleted();
 	void BroadcastExamFailed();
 	void UpdateDisplay();
-	UButton* CreateAnswerButton(int32 ButtonIndex, const FText& Label);
+	void ScheduleNextPrompt();
+	void ShowNextPrompt();
+	void SetActiveButton(int32 ButtonIndex);
+	UButton* CreateCornerButton(int32 ButtonIndex);
 
 	UPROPERTY()
 	TObjectPtr<UCanvasPanel> CanvasRoot;
@@ -82,7 +85,16 @@ private:
 	TObjectPtr<UProgressBar> TimeBar;
 
 	UPROPERTY()
-	TObjectPtr<UHorizontalBox> ButtonRow;
+	TObjectPtr<UButton> TopLeftButton;
+
+	UPROPERTY()
+	TObjectPtr<UButton> TopRightButton;
+
+	UPROPERTY()
+	TObjectPtr<UButton> BottomRightButton;
+
+	UPROPERTY()
+	TObjectPtr<UButton> BottomLeftButton;
 
 	int32 StepCount = 8;
 	int32 CurrentStep = 0;
@@ -93,5 +105,7 @@ private:
 	bool bRunning = false;
 	bool bShowingOutcome = false;
 	bool bSucceeded = false;
+	bool bWaitingForNextPrompt = false;
 	FTimerHandle OutcomeTimerHandle;
+	FTimerHandle PromptTimerHandle;
 };

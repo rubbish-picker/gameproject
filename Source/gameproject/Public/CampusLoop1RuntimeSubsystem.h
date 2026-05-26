@@ -6,6 +6,7 @@
 #include "CampusLoop1RuntimeSubsystem.generated.h"
 
 class UCampusLoop1ExamWidget;
+class AActor;
 class UCampusDoorComponent;
 class UCampusInteractableComponent;
 class UCampusPickupComponent;
@@ -67,6 +68,8 @@ private:
 	void ResetPlayerToLoopStart() const;
 	void ResetPlayerFromTeacherVision();
 	void StopActiveChaser();
+	void SetLoop1CameraView() const;
+	void RestorePlayerCameraView() const;
 	void CacheLightState(ULightComponent* LightComponent);
 	void CacheSkyLightState(USkyLightComponent* SkyLightComponent);
 	void RestoreBaseLighting();
