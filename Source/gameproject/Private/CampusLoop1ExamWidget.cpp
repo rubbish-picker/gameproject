@@ -5,9 +5,8 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -39,7 +38,7 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 	{
 		PanelSlot->SetAnchors(FAnchors(0.5f, 0.5f));
 		PanelSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-		PanelSlot->SetSize(FVector2D(560.0f, 320.0f));
+		PanelSlot->SetSize(FVector2D(520.0f, 190.0f));
 		PanelSlot->SetPosition(FVector2D::ZeroVector);
 	}
 
@@ -47,10 +46,10 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 	ExamPanel->SetContent(RootBox);
 
 	TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TitleText"));
-	TitleText->SetText(NSLOCTEXT("CampusHorror", "Loop1Title", "答题卡"));
+	TitleText->SetText(NSLOCTEXT("CampusHorror", "Loop1Title", "反应测试"));
 	TitleText->SetJustification(ETextJustify::Center);
 	TitleText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
-	TitleText->SetFont(CampusExamFont(36));
+	TitleText->SetFont(CampusExamFont(30));
 	RootBox->AddChildToVerticalBox(TitleText);
 
 	PromptText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PromptText"));
@@ -65,20 +64,6 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 		TimeSlot->SetPadding(FMargin(24.0f, 16.0f, 24.0f, 8.0f));
 	}
 
-	ButtonRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ButtonRow"));
-	if (UVerticalBoxSlot* ButtonRowSlot = RootBox->AddChildToVerticalBox(ButtonRow))
-	{
-		ButtonRowSlot->SetPadding(FMargin(24.0f, 8.0f));
-	}
-	for (int32 Index = 0; Index < 4; ++Index)
-	{
-		UButton* Button = CreateAnswerButton(Index, FText::AsNumber(Index + 1));
-		if (UHorizontalBoxSlot* ButtonSlot = ButtonRow->AddChildToHorizontalBox(Button))
-		{
-			ButtonSlot->SetPadding(FMargin(8.0f));
-		}
-	}
-
 	StatusText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusText"));
 	StatusText->SetJustification(ETextJustify::Center);
 	StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
@@ -87,6 +72,11 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 	{
 		StatusSlot->SetPadding(FMargin(24.0f, 8.0f, 24.0f, 0.0f));
 	}
+
+	TopLeftButton = CreateCornerButton(0);
+	TopRightButton = CreateCornerButton(1);
+	BottomRightButton = CreateCornerButton(2);
+	BottomLeftButton = CreateCornerButton(3);
 
 	UpdateDisplay();
 	return Super::RebuildWidget();
@@ -103,10 +93,13 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	bRunning = true;
 	bShowingOutcome = false;
 	bSucceeded = false;
+	bWaitingForNextPrompt = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OutcomeTimerHandle);
+		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 	}
+	ShowNextPrompt();
 	SetKeyboardFocus();
 	UpdateDisplay();
 }
@@ -118,7 +111,9 @@ void UCampusLoop1ExamWidget::StopExam()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OutcomeTimerHandle);
+		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 	}
+	SetActiveButton(INDEX_NONE);
 }
 
 void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -142,28 +137,6 @@ void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 
 FReply UCampusLoop1ExamWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::One || Key == EKeys::NumPadOne)
-	{
-		HandleAnswer(0);
-		return FReply::Handled();
-	}
-	if (Key == EKeys::Two || Key == EKeys::NumPadTwo)
-	{
-		HandleAnswer(1);
-		return FReply::Handled();
-	}
-	if (Key == EKeys::Three || Key == EKeys::NumPadThree)
-	{
-		HandleAnswer(2);
-		return FReply::Handled();
-	}
-	if (Key == EKeys::Four || Key == EKeys::NumPadFour)
-	{
-		HandleAnswer(3);
-		return FReply::Handled();
-	}
-
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
@@ -189,7 +162,7 @@ void UCampusLoop1ExamWidget::HandleButtonFourClicked()
 
 void UCampusLoop1ExamWidget::HandleAnswer(int32 ButtonIndex)
 {
-	if (!bRunning)
+	if (!bRunning || bWaitingForNextPrompt)
 	{
 		return;
 	}
@@ -197,20 +170,18 @@ void UCampusLoop1ExamWidget::HandleAnswer(int32 ButtonIndex)
 	if (ButtonIndex != ExpectedButton)
 	{
 		++MistakeCount;
-		CurrentStep = 0;
-		ExpectedButton = 0;
 		UpdateDisplay();
 		return;
 	}
 
 	++CurrentStep;
-	ExpectedButton = (ExpectedButton + 1) % 4;
 	if (CurrentStep >= StepCount)
 	{
 		CompleteExam();
 		return;
 	}
 
+	ScheduleNextPrompt();
 	UpdateDisplay();
 }
 
@@ -219,9 +190,12 @@ void UCampusLoop1ExamWidget::CompleteExam()
 	bRunning = false;
 	bShowingOutcome = true;
 	bSucceeded = true;
+	bWaitingForNextPrompt = false;
+	SetActiveButton(INDEX_NONE);
 	UpdateDisplay();
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 		World->GetTimerManager().SetTimer(OutcomeTimerHandle, this, &UCampusLoop1ExamWidget::BroadcastExamCompleted, 1.1f, false);
 	}
 	else
@@ -235,9 +209,12 @@ void UCampusLoop1ExamWidget::FailExam()
 	bRunning = false;
 	bShowingOutcome = true;
 	bSucceeded = false;
+	bWaitingForNextPrompt = false;
+	SetActiveButton(INDEX_NONE);
 	UpdateDisplay();
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 		World->GetTimerManager().SetTimer(OutcomeTimerHandle, this, &UCampusLoop1ExamWidget::BroadcastExamFailed, 1.1f, false);
 	}
 	else
@@ -276,22 +253,25 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 		{
 			TimeBar->SetPercent(0.0f);
 		}
+		SetActiveButton(INDEX_NONE);
 		return;
 	}
 
 	if (PromptText)
 	{
-		PromptText->SetText(FText::Format(NSLOCTEXT("CampusHorror", "Loop1Prompt", "下一题：选择 {0}"), FText::AsNumber(ExpectedButton + 1)));
+		PromptText->SetText(bWaitingForNextPrompt
+			? NSLOCTEXT("CampusHorror", "Loop1PromptWaiting", "等待下一个按键")
+			: NSLOCTEXT("CampusHorror", "Loop1Prompt", "点击出现的圆形按键"));
 	}
 	if (StatusText)
 	{
 		const FText Status = MistakeCount > 0
-			? FText::Format(NSLOCTEXT("CampusHorror", "Loop1StatusWithMistake", "完成度 {0}/{1}  错题 {2}  剩余 {3}秒"),
+			? FText::Format(NSLOCTEXT("CampusHorror", "Loop1StatusWithMistake", "进度 {0}/{1}  误点 {2}  剩余 {3}秒"),
 				FText::AsNumber(CurrentStep),
 				FText::AsNumber(StepCount),
 				FText::AsNumber(MistakeCount),
 				FText::AsNumber(FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds))))
-			: FText::Format(NSLOCTEXT("CampusHorror", "Loop1Status", "完成度 {0}/{1}  剩余 {2}秒"),
+			: FText::Format(NSLOCTEXT("CampusHorror", "Loop1Status", "进度 {0}/{1}  剩余 {2}秒"),
 				FText::AsNumber(CurrentStep),
 				FText::AsNumber(StepCount),
 				FText::AsNumber(FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds))));
@@ -303,14 +283,90 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 	}
 }
 
-UButton* UCampusLoop1ExamWidget::CreateAnswerButton(int32 ButtonIndex, const FText& Label)
+void UCampusLoop1ExamWidget::ScheduleNextPrompt()
 {
+	bWaitingForNextPrompt = true;
+	SetActiveButton(INDEX_NONE);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(PromptTimerHandle, this, &UCampusLoop1ExamWidget::ShowNextPrompt, 1.5f, false);
+	}
+	else
+	{
+		ShowNextPrompt();
+	}
+}
+
+void UCampusLoop1ExamWidget::ShowNextPrompt()
+{
+	if (!bRunning || bShowingOutcome)
+	{
+		return;
+	}
+
+	bWaitingForNextPrompt = false;
+	ExpectedButton = CurrentStep % 4;
+	SetActiveButton(ExpectedButton);
+	UpdateDisplay();
+}
+
+void UCampusLoop1ExamWidget::SetActiveButton(int32 ButtonIndex)
+{
+	if (TopLeftButton)
+	{
+		TopLeftButton->SetVisibility(ButtonIndex == 0 ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		TopLeftButton->SetIsEnabled(ButtonIndex == 0);
+	}
+	if (TopRightButton)
+	{
+		TopRightButton->SetVisibility(ButtonIndex == 1 ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		TopRightButton->SetIsEnabled(ButtonIndex == 1);
+	}
+	if (BottomRightButton)
+	{
+		BottomRightButton->SetVisibility(ButtonIndex == 2 ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		BottomRightButton->SetIsEnabled(ButtonIndex == 2);
+	}
+	if (BottomLeftButton)
+	{
+		BottomLeftButton->SetVisibility(ButtonIndex == 3 ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		BottomLeftButton->SetIsEnabled(ButtonIndex == 3);
+	}
+}
+
+UButton* UCampusLoop1ExamWidget::CreateCornerButton(int32 ButtonIndex)
+{
+	static const FLinearColor ButtonColors[] =
+	{
+		FLinearColor(0.96f, 0.08f, 0.12f, 1.0f),
+		FLinearColor(0.08f, 0.62f, 1.0f, 1.0f),
+		FLinearColor(0.15f, 0.92f, 0.28f, 1.0f),
+		FLinearColor(1.0f, 0.78f, 0.08f, 1.0f)
+	};
+
 	UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+	Button->SetStyle(FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"));
 	UTextBlock* ButtonText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	ButtonText->SetText(Label);
+	ButtonText->SetText(FText::FromString(TEXT("●")));
 	ButtonText->SetJustification(ETextJustify::Center);
-	ButtonText->SetFont(CampusExamFont(32));
-	Button->AddChild(ButtonText);
+	ButtonText->SetColorAndOpacity(FSlateColor(ButtonColors[FMath::Clamp(ButtonIndex, 0, 3)]));
+	ButtonText->SetFont(CampusExamFont(86));
+
+	USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	ButtonSize->SetWidthOverride(96.0f);
+	ButtonSize->SetHeightOverride(96.0f);
+	ButtonSize->AddChild(ButtonText);
+	Button->AddChild(ButtonSize);
+
+	if (UCanvasPanelSlot* ButtonSlot = CanvasRoot->AddChildToCanvas(Button))
+	{
+		const bool bRight = ButtonIndex == 1 || ButtonIndex == 2;
+		const bool bBottom = ButtonIndex == 2 || ButtonIndex == 3;
+		ButtonSlot->SetAnchors(FAnchors(bRight ? 1.0f : 0.0f, bBottom ? 1.0f : 0.0f));
+		ButtonSlot->SetAlignment(FVector2D(bRight ? 1.0f : 0.0f, bBottom ? 1.0f : 0.0f));
+		ButtonSlot->SetPosition(FVector2D(bRight ? -64.0f : 64.0f, bBottom ? -64.0f : 64.0f));
+		ButtonSlot->SetSize(FVector2D(96.0f, 96.0f));
+	}
 
 	switch (ButtonIndex)
 	{
@@ -330,5 +386,7 @@ UButton* UCampusLoop1ExamWidget::CreateAnswerButton(int32 ButtonIndex, const FTe
 		break;
 	}
 
+	Button->SetVisibility(ESlateVisibility::Hidden);
+	Button->SetIsEnabled(false);
 	return Button;
 }
