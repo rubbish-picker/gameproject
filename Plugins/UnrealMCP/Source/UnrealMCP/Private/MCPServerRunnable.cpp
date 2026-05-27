@@ -13,7 +13,10 @@
 
 // Buffer size for receiving data
 const int32 ReceiveBufferSizeBytes = 8192;
-const double ClientIdleTimeoutSeconds = 5.0;
+// External MCP clients may briefly probe the socket before sending the real
+// command connection. Keep the idle timeout short so a probe does not consume
+// the whole caller timeout budget.
+const double ClientIdleTimeoutSeconds = 0.35;
 
 FMCPServerRunnable::FMCPServerRunnable(UUnrealMCPBridge* InBridge, TSharedPtr<FSocket> InListenerSocket)
     : Bridge(InBridge)

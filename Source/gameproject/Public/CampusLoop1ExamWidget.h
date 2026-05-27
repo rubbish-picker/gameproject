@@ -7,6 +7,9 @@
 class UButton;
 class UBorder;
 class UCanvasPanel;
+class UCanvasPanelSlot;
+class UOverlay;
+class UOverlaySlot;
 class UProgressBar;
 class USizeBox;
 class UTextBlock;
@@ -52,6 +55,12 @@ private:
 	UFUNCTION()
 	void HandleButtonFourClicked();
 
+	UFUNCTION()
+	void HandleButtonFiveClicked();
+
+	UFUNCTION()
+	void HandleButtonSixClicked();
+
 	void HandleAnswer(int32 ButtonIndex);
 	void CompleteExam();
 	void FailExam();
@@ -59,9 +68,16 @@ private:
 	void BroadcastExamFailed();
 	void UpdateDisplay();
 	void ScheduleNextPrompt();
+	void ShowPromptPreview();
 	void ShowNextPrompt();
 	void SetActiveButton(int32 ButtonIndex);
-	UButton* CreateCornerButton(int32 ButtonIndex);
+	void UpdatePromptPreview(float InDeltaTime);
+	void RefreshButtonPlacements();
+	UOverlay* CreateExamButton(int32 ButtonIndex);
+	UCanvasPanelSlot* GetButtonSlot(int32 ButtonIndex) const;
+	float GetPreviewLeadSeconds() const;
+	float GetPreviewStartScale() const;
+	FVector2D GetFallbackButtonPosition(int32 ButtonIndex) const;
 
 	UPROPERTY()
 	TObjectPtr<UCanvasPanel> CanvasRoot;
@@ -85,27 +101,32 @@ private:
 	TObjectPtr<UProgressBar> TimeBar;
 
 	UPROPERTY()
-	TObjectPtr<UButton> TopLeftButton;
+	TArray<TObjectPtr<UOverlay>> ExamButtonRoots;
 
 	UPROPERTY()
-	TObjectPtr<UButton> TopRightButton;
+	TArray<TObjectPtr<UButton>> ExamButtons;
 
 	UPROPERTY()
-	TObjectPtr<UButton> BottomRightButton;
+	TArray<TObjectPtr<UBorder>> ExamButtonVisuals;
 
 	UPROPERTY()
-	TObjectPtr<UButton> BottomLeftButton;
+	TArray<TObjectPtr<UBorder>> ExamButtonRings;
 
 	int32 StepCount = 8;
 	int32 CurrentStep = 0;
 	int32 ExpectedButton = 0;
+	int32 PreviewButtonIndex = INDEX_NONE;
 	int32 MistakeCount = 0;
+	TArray<int32> PromptSequence;
 	float TimeLimitSeconds = 20.0f;
 	float RemainingSeconds = 20.0f;
+	float PreviewElapsedSeconds = 0.0f;
 	bool bRunning = false;
 	bool bShowingOutcome = false;
 	bool bSucceeded = false;
 	bool bWaitingForNextPrompt = false;
+	bool bPromptPreviewActive = false;
 	FTimerHandle OutcomeTimerHandle;
 	FTimerHandle PromptTimerHandle;
+	FTimerHandle PromptPreviewTimerHandle;
 };

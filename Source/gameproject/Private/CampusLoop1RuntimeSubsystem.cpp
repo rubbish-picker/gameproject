@@ -11,6 +11,7 @@
 #include "CampusPickupComponent.h"
 #include "CampusVisionDetectorComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -23,16 +24,19 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 namespace
 {
-constexpr int32 CampusLoop1StepCount = 4;
+constexpr int32 CampusLoop1StepCount = 6;
 constexpr float CampusLoop1TimeLimitSeconds = 40.0f;
-const TCHAR* CampusLoop1SpawnMarkerName = TEXT("Loop1SpawnMarker");
-const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookMarker");
+const TCHAR* CampusLoop1SpawnMarkerName = TEXT("Loop1SpawnHelper");
+const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookHelper");
+const TCHAR* CampusLoop2SpawnMarkerName = TEXT("Loop2SpawnHelper");
+const TCHAR* CampusLoop2DeskLookMarkerName = TEXT("Loop2LookHelper");
 const TCHAR* CampusLoop1OverheadCameraName = TEXT("Loop1OverheadCamera");
 const FVector CampusLoop1StartLocation(290.0f, 160.0f, 92.0f);
 const FVector CampusLoop1DeskFocus(350.0f, 160.0f, 115.0f);
@@ -112,6 +116,19 @@ FVector ResolveLoop1MarkerLocation(UWorld* World, const TCHAR* ActorName, const 
 	}
 
 	return FallbackLocation;
+}
+
+FVector ResolveLoop1PawnLocationFromFootPoint(const APawn* Pawn, const FVector& FootPoint)
+{
+	if (const ACharacter* Character = Cast<ACharacter>(Pawn))
+	{
+		if (const UCapsuleComponent* CapsuleComponent = Character->GetCapsuleComponent())
+		{
+			return FootPoint + FVector(0.0f, 0.0f, CapsuleComponent->GetScaledCapsuleHalfHeight());
+		}
+	}
+
+	return FootPoint;
 }
 
 bool CampusActorMatchesAnyToken(const AActor* Actor, const TArray<FString>& Tokens)
@@ -194,7 +211,8 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	if (Pawn)
 	{
-		const FVector SeatedLocation = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1SeatedLocation);
+		const FVector SeatedFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1SeatedLocation);
+		const FVector SeatedLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, SeatedFootPoint);
 		const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
 		const FRotator BodyRotation = CampusLookAtYaw(SeatedLocation, DeskFocusLocation);
 		const FRotator ViewRotation = CampusLookAtView(SeatedLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
@@ -252,8 +270,9 @@ void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 	{
 		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
-			const FVector AfterExamLocation = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1AfterExamLocation);
-			const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
+			const FVector AfterExamFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
+			const FVector AfterExamLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, AfterExamFootPoint);
+			const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
 			const FRotator BodyRotation = CampusLookAtYaw(AfterExamLocation, DeskFocusLocation);
 			const FRotator ViewRotation = CampusLookAtView(AfterExamLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 			Pawn->SetActorEnableCollision(true);
@@ -410,7 +429,8 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerToLoopStart() const
 		return;
 	}
 
-	const FVector TargetLocation = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1StartLocation);
+	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1StartLocation);
+	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
 	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
 	const FRotator BodyRotation = CampusLookAtYaw(TargetLocation, DeskFocusLocation);
 	const FRotator ViewRotation = CampusLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
@@ -438,8 +458,9 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 		return;
 	}
 
-	const FVector TargetLocation = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1AfterExamLocation);
-	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
+	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
+	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
+	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
 	const FRotator BodyRotation = CampusLookAtYaw(TargetLocation, DeskFocusLocation);
 	const FRotator ViewRotation = CampusLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 	Pawn->SetActorEnableCollision(true);
@@ -1023,7 +1044,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 
 	Loop2PlacedKeyActor->SetActorHiddenInGame(false);
 	Loop2PlacedKeyActor->SetActorEnableCollision(true);
-	PlaceActorVisualBottomAtFloor(Loop2PlacedKeyActor, CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, CampusLoop2CabinetKeyScale, CampusLoop2PickupFloorZ);
 	TArray<USceneComponent*> KeySceneComponents;
 	Loop2PlacedKeyActor->GetComponents<USceneComponent>(KeySceneComponents);
 	for (USceneComponent* SceneComponent : KeySceneComponents)
@@ -1033,6 +1053,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 			SceneComponent->SetMobility(EComponentMobility::Movable);
 		}
 	}
+	PlaceActorVisualBottomAtFloor(Loop2PlacedKeyActor, CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, CampusLoop2CabinetKeyScale, CampusLoop2PickupFloorZ);
 
 	Loop2PlacedKeyInteractable = Loop2PlacedKeyActor->FindComponentByClass<UCampusInteractableComponent>();
 	if (!Loop2PlacedKeyInteractable)
