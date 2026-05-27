@@ -6,6 +6,7 @@
 #include "CampusLoop1RuntimeSubsystem.generated.h"
 
 class UCampusLoop1ExamWidget;
+class UCampusDoorComponent;
 class UCampusInteractableComponent;
 class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
@@ -58,6 +59,9 @@ private:
 	UFUNCTION()
 	void HandleTeacherTargetLost(AActor* TargetActor);
 
+	UFUNCTION()
+	void HandleLoop2CabinetOpened(AActor* InteractingActor);
+
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
@@ -73,12 +77,18 @@ private:
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
 	void EnsureLoop2Actors();
+	void EnsureLoop2PasswordNoteInteraction();
+	void EnsureLoop2CabinetInteraction();
 	void EnsureLoop2PlacedKeyInteraction();
 	void EnsureLoop2PlacedDoorInteractions();
 	void EnsureLoop2TeacherVision();
 	void DisableLoop2TeacherVision();
 	void UpdateLoop2TeacherSweep();
+	void RefreshLoop2PlacedKeyAvailability();
+	bool PlayerHasLoop2Item(FName ItemId) const;
+	AActor* FindLoop2PasswordNoteActor() const;
 	AActor* FindLoop2PlacedKeyActor() const;
+	AActor* FindLoop2CabinetDoorActor() const;
 	void FindLoop2PlacedDoorActors(TArray<AActor*>& OutDoorActors) const;
 	AActor* FindLoopTeacherActor() const;
 
@@ -105,6 +115,24 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusPickupComponent> Loop2PlacedKeyPickup;
+
+	UPROPERTY()
+	TObjectPtr<AActor> Loop2PasswordNoteActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> Loop2PasswordNoteInteractable;
+
+	UPROPERTY()
+	TObjectPtr<UCampusPickupComponent> Loop2PasswordNotePickup;
+
+	UPROPERTY()
+	TObjectPtr<AActor> Loop2CabinetDoorActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> Loop2CabinetDoorInteractable;
+
+	UPROPERTY()
+	TObjectPtr<UCampusDoorComponent> Loop2CabinetDoorComponent;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;

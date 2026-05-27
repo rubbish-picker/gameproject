@@ -88,7 +88,9 @@ private:
 	void CaptureClassroomKeyIconFromMesh(UStaticMesh* StaticMesh, const TArray<UMaterialInterface*>& Materials, const FBoxSphereBounds& SourceBounds);
 	UStaticMesh* FindPreviewStaticMesh(const AActor* SourceActor, TArray<UMaterialInterface*>& OutMaterials, FBoxSphereBounds& OutBounds) const;
 	void DrawInventoryKeyIcon(float X, float Y, float Size, const FLinearColor& Color);
+	void DrawInventoryPaperIcon(float X, float Y, float Size, const FLinearColor& Color);
 	void DrawKeyIcon(float X, float Y, float Scale, const FLinearColor& Color);
+	void DrawPaperIcon(float X, float Y, float Scale, const FLinearColor& Color);
 
 	FText ActiveNarrationText;
 	FLinearColor ActiveNarrationColor;

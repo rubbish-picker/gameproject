@@ -187,46 +187,83 @@ void ACampusHorrorHUD::DrawInventoryPrompt(const ACampusHorrorPlayerCharacter* P
 		return;
 	}
 
-	if (!PlayerCharacter->Inventory->HasItem(FName(TEXT("ClassroomKey"))))
+	struct FInventoryPromptRow
+	{
+		FName ItemId;
+		FString Label;
+		FLinearColor IconColor;
+	};
+
+	TArray<FInventoryPromptRow> Rows;
+	if (PlayerCharacter->Inventory->HasItem(FName(TEXT("PasswordNote"))))
+	{
+		Rows.Add({ FName(TEXT("PasswordNote")), TEXT("写有密码的纸条"), FLinearColor(0.98f, 0.88f, 0.66f, 1.0f) });
+	}
+	if (PlayerCharacter->Inventory->HasItem(FName(TEXT("ClassroomKey"))))
+	{
+		Rows.Add({ FName(TEXT("ClassroomKey")), TEXT("教室钥匙"), FLinearColor(1.0f, 0.86f, 0.38f, 1.0f) });
+	}
+
+	if (Rows.IsEmpty())
 	{
 		return;
 	}
 
 	UFont* Font = GEngine->GetMediumFont();
-	const FString Label(TEXT("教室钥匙"));
 	const float TextScale = 1.0f;
-	float TextWidth = 0.0f;
-	float TextHeight = 0.0f;
-	GetTextSize(Label, TextWidth, TextHeight, Font, TextScale);
+	float MaxTextWidth = 0.0f;
+	for (const FInventoryPromptRow& Row : Rows)
+	{
+		float TextWidth = 0.0f;
+		float TextHeight = 0.0f;
+		GetTextSize(Row.Label, TextWidth, TextHeight, Font, TextScale);
+		MaxTextWidth = FMath::Max(MaxTextWidth, TextWidth);
+	}
 
 	const float IconSize = 42.0f;
 	const float RowHeight = 44.0f;
 	const float Gap = 12.0f;
 	const float PaddingX = 14.0f;
 	const float PaddingY = 8.0f;
-	const float PanelWidth = PaddingX * 2.0f + IconSize + Gap + TextWidth;
-	const float PanelHeight = FMath::Max(RowHeight, TextHeight + PaddingY * 2.0f);
+	const float RowGap = 6.0f;
+	const float PanelWidth = PaddingX * 2.0f + IconSize + Gap + MaxTextWidth;
+	const float PanelHeight = PaddingY * 2.0f + Rows.Num() * RowHeight + FMath::Max(0, Rows.Num() - 1) * RowGap;
 	const float X = InventoryPromptLeftMargin;
 	const float Y = Canvas->ClipY - InventoryPromptBottomMargin - PanelHeight;
 
 	const FLinearColor ShadowColor(0.0f, 0.0f, 0.0f, 0.36f);
 	const FLinearColor PanelColor(0.02f, 0.02f, 0.025f, 0.48f);
 	const FLinearColor BorderColor(1.0f, 0.78f, 0.26f, 0.75f);
-	const FLinearColor KeyColor(1.0f, 0.86f, 0.38f, 1.0f);
 	const FLinearColor TextColor(1.0f, 0.95f, 0.78f, 1.0f);
 
 	DrawRect(ShadowColor, X + 3.0f, Y + 4.0f, PanelWidth, PanelHeight);
 	DrawRect(BorderColor, X - 1.0f, Y - 1.0f, PanelWidth + 2.0f, PanelHeight + 2.0f);
 	DrawRect(PanelColor, X, Y, PanelWidth, PanelHeight);
 
-	const float IconX = X + PaddingX;
-	const float IconY = Y + (PanelHeight - IconSize) * 0.5f;
-	DrawInventoryKeyIcon(IconX, IconY, IconSize, KeyColor);
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		const FInventoryPromptRow& Row = Rows[RowIndex];
+		float TextWidth = 0.0f;
+		float TextHeight = 0.0f;
+		GetTextSize(Row.Label, TextWidth, TextHeight, Font, TextScale);
 
-	const float TextX = IconX + IconSize + Gap;
-	const float TextY = Y + (PanelHeight - TextHeight) * 0.5f;
-	DrawText(Label, ShadowColor, TextX + 2.0f, TextY + 2.0f, Font, TextScale);
-	DrawText(Label, TextColor, TextX, TextY, Font, TextScale);
+		const float RowY = Y + PaddingY + RowIndex * (RowHeight + RowGap);
+		const float IconX = X + PaddingX;
+		const float IconY = RowY + (RowHeight - IconSize) * 0.5f;
+		if (Row.ItemId == FName(TEXT("ClassroomKey")))
+		{
+			DrawInventoryKeyIcon(IconX, IconY, IconSize, Row.IconColor);
+		}
+		else
+		{
+			DrawInventoryPaperIcon(IconX, IconY, IconSize, Row.IconColor);
+		}
+
+		const float TextX = IconX + IconSize + Gap;
+		const float TextY = RowY + (RowHeight - TextHeight) * 0.5f;
+		DrawText(Row.Label, ShadowColor, TextX + 2.0f, TextY + 2.0f, Font, TextScale);
+		DrawText(Row.Label, TextColor, TextX, TextY, Font, TextScale);
+	}
 }
 
 void ACampusHorrorHUD::DrawInventoryKeyIcon(float X, float Y, float Size, const FLinearColor& Color)
@@ -237,6 +274,16 @@ void ACampusHorrorHUD::DrawInventoryKeyIcon(float X, float Y, float Size, const 
 	}
 
 	DrawKeyIcon(X, Y, Size / 42.0f, Color);
+}
+
+void ACampusHorrorHUD::DrawInventoryPaperIcon(float X, float Y, float Size, const FLinearColor& Color)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	DrawPaperIcon(X, Y, Size / 42.0f, Color);
 }
 
 UTexture* ACampusHorrorHUD::GetClassroomKeyIconTexture() const
@@ -469,4 +516,28 @@ void ACampusHorrorHUD::DrawKeyIcon(float X, float Y, float Scale, const FLinearC
 	DrawRect(HighlightColor, X + 20.0f * S, Y + 19.0f * S, 18.0f * S, 2.0f * S);
 	DrawRect(Color, X + 32.0f * S, Y + 19.0f * S, 5.0f * S, 12.0f * S);
 	DrawRect(Color, X + 39.0f * S, Y + 19.0f * S, 4.0f * S, 8.0f * S);
+}
+
+void ACampusHorrorHUD::DrawPaperIcon(float X, float Y, float Scale, const FLinearColor& Color)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const float S = Scale;
+	const FLinearColor ShadowColor(0.24f, 0.15f, 0.07f, Color.A);
+	const FLinearColor FoldColor(0.78f, 0.60f, 0.36f, Color.A);
+	const FLinearColor LineColor(0.42f, 0.22f, 0.11f, Color.A);
+	const FLinearColor InkColor(0.20f, 0.08f, 0.04f, Color.A);
+
+	DrawRect(ShadowColor, X + 7.0f * S, Y + 4.0f * S, 27.0f * S, 34.0f * S);
+	DrawRect(Color, X + 5.0f * S, Y + 2.0f * S, 27.0f * S, 34.0f * S);
+	DrawRect(FoldColor, X + 24.0f * S, Y + 2.0f * S, 8.0f * S, 8.0f * S);
+	DrawRect(ShadowColor, X + 24.0f * S, Y + 10.0f * S, 8.0f * S, 2.0f * S);
+	DrawRect(LineColor, X + 10.0f * S, Y + 13.0f * S, 14.0f * S, 2.0f * S);
+	DrawRect(LineColor, X + 10.0f * S, Y + 20.0f * S, 17.0f * S, 2.0f * S);
+	DrawRect(LineColor, X + 10.0f * S, Y + 27.0f * S, 12.0f * S, 2.0f * S);
+	DrawRect(InkColor, X + 25.0f * S, Y + 25.0f * S, 3.0f * S, 3.0f * S);
+	DrawRect(InkColor, X + 14.0f * S, Y + 27.0f * S, 3.0f * S, 3.0f * S);
 }

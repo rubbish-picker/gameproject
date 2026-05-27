@@ -5,6 +5,7 @@
 #include "CampusDoorComponent.h"
 #include "CampusHorrorPlayerCharacter.h"
 #include "CampusInteractableComponent.h"
+#include "CampusInventoryComponent.h"
 #include "CampusLoopStateSubsystem.h"
 #include "CampusPickupComponent.h"
 #include "CampusVisionDetectorComponent.h"
@@ -19,6 +20,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -33,12 +35,22 @@ const FVector CampusTeachingBlackboardFocus(930.0f, 80.0f, 300.0f);
 const FVector CampusLoop1SeatedLocation(430.0f, 160.0f, 92.0f);
 const FVector CampusLoop1AfterExamLocation(430.0f, 160.0f, 92.0f);
 const TCHAR* CampusLoop2PlacedKeyLabel = TEXT("SM_Keys_c");
+const FName CampusLoop2PasswordNoteItemId(TEXT("PasswordNote"));
+const FName CampusLoop2ClassroomKeyItemId(TEXT("ClassroomKey"));
+const TCHAR* CampusLoop2PasswordNoteActorName = TEXT("CampusLoop2PasswordNote");
+const TCHAR* CampusLoop2PasswordNoteMeshPath = TEXT("/Game/VOL19_Office/Meshes/LP/SM_Stationary_Set_01w.SM_Stationary_Set_01w");
+const TCHAR* CampusLoop2CabinetDoorLabel = TEXT("SM_Podium_02_Door3");
+const FVector CampusLoop2PasswordNoteLocation(505.0f, 220.0f, 94.0f);
+const FRotator CampusLoop2PasswordNoteRotation(0.0f, 22.0f, 0.0f);
+const FVector CampusLoop2PasswordNoteScale(1.65f, 1.65f, 1.65f);
+const FVector CampusLoop2CabinetDoorClosedLocation(-622.0f, 269.0f, 98.0f);
+const FRotator CampusLoop2CabinetDoorClosedRotation(0.0f, -90.0f, 0.0f);
 const TCHAR* CampusLoop2DoorLabels[] = { TEXT("Door_01_SM"), TEXT("Door_01_SM2") };
 const FName CampusLoop2HallwayLevelName(TEXT("/Game/zoulang"));
-const FLinearColor CampusLoop2LightColor(0.95f, 0.28f, 0.13f, 1.0f);
+const FLinearColor CampusLoop2LightColor(1.0f, 0.07f, 0.025f, 1.0f);
 constexpr float CampusLoop2LightIntensityMultiplier = 0.48f;
-const FLinearColor CampusLoop2AmbientColor(0.24f, 0.34f, 0.55f, 1.0f);
-const FLinearColor CampusLoop2PracticalLightColor(1.0f, 0.58f, 0.34f, 1.0f);
+const FLinearColor CampusLoop2AmbientColor(0.70f, 0.045f, 0.035f, 1.0f);
+const FLinearColor CampusLoop2PracticalLightColor(1.0f, 0.20f, 0.07f, 1.0f);
 const FLinearColor CampusLoop2DangerLightColor(1.0f, 0.04f, 0.015f, 1.0f);
 const FName CampusTraversalCollisionComponentName(TEXT("CampusTraversalCollision"));
 constexpr float CampusLoop2TeacherDetectionDistance = 1150.0f;
@@ -239,6 +251,12 @@ void UCampusLoop1RuntimeSubsystem::HandleLoopStateChanged(ECampusLoopState OldSt
 {
 	(void)OldState;
 	ApplyCurrentWorldState(NewState);
+}
+
+void UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened(AActor* InteractingActor)
+{
+	(void)InteractingActor;
+	RefreshLoop2PlacedKeyAvailability();
 }
 
 bool UCampusLoop1RuntimeSubsystem::ShouldRunInWorld(const UWorld& InWorld) const
@@ -600,25 +618,25 @@ void UCampusLoop1RuntimeSubsystem::ApplyLoop2LightingPreset()
 			LightComponent->SetMobility(EComponentMobility::Movable);
 			if (Cast<UDirectionalLightComponent>(LightComponent))
 			{
-				const FLinearColor MoonlitWarmth = CachedState->LightColor * 0.35f + FLinearColor(0.52f, 0.66f, 0.88f, 1.0f) * 0.65f;
-				LightComponent->SetLightColor(MoonlitWarmth);
-				LightComponent->SetIntensity(CachedState->Intensity * 0.36f);
+				const FLinearColor RedKeyLight = CachedState->LightColor * 0.15f + CampusLoop2LightColor * 0.85f;
+				LightComponent->SetLightColor(RedKeyLight);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.42f);
 			}
 			else if (Cast<USpotLightComponent>(LightComponent))
 			{
-				const FLinearColor PracticalColor = CachedState->LightColor * 0.40f + CampusLoop2PracticalLightColor * 0.60f;
+				const FLinearColor PracticalColor = CachedState->LightColor * 0.20f + CampusLoop2PracticalLightColor * 0.80f;
 				LightComponent->SetLightColor(PracticalColor);
-				LightComponent->SetIntensity(CachedState->Intensity * 0.62f);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.68f);
 			}
 			else if (Cast<UPointLightComponent>(LightComponent))
 			{
-				const FLinearColor PracticalColor = CachedState->LightColor * 0.55f + CampusLoop2LightColor * 0.45f;
+				const FLinearColor PracticalColor = CachedState->LightColor * 0.20f + CampusLoop2LightColor * 0.80f;
 				LightComponent->SetLightColor(PracticalColor);
-				LightComponent->SetIntensity(CachedState->Intensity * 0.42f);
+				LightComponent->SetIntensity(CachedState->Intensity * 0.50f);
 			}
 			else
 			{
-				const FLinearColor GradedLightColor = CachedState->LightColor * 0.70f + CampusLoop2LightColor * 0.30f;
+				const FLinearColor GradedLightColor = CachedState->LightColor * 0.25f + CampusLoop2LightColor * 0.75f;
 				LightComponent->SetLightColor(GradedLightColor);
 				LightComponent->SetIntensity(CachedState->Intensity * CampusLoop2LightIntensityMultiplier);
 			}
@@ -730,8 +748,172 @@ void UCampusLoop1RuntimeSubsystem::RestoreGameInput() const
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2Actors()
 {
+	EnsureLoop2PasswordNoteInteraction();
+	EnsureLoop2CabinetInteraction();
 	EnsureLoop2PlacedKeyInteraction();
+	RefreshLoop2PlacedKeyAvailability();
 	EnsureLoop2PlacedDoorInteractions();
+}
+
+void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
+{
+	if (PlayerHasLoop2Item(CampusLoop2PasswordNoteItemId))
+	{
+		if (AActor* ExistingNote = FindLoop2PasswordNoteActor())
+		{
+			ExistingNote->Destroy();
+		}
+		Loop2PasswordNoteActor = nullptr;
+		Loop2PasswordNoteInteractable = nullptr;
+		Loop2PasswordNotePickup = nullptr;
+		return;
+	}
+
+	Loop2PasswordNoteActor = FindLoop2PasswordNoteActor();
+	if (!Loop2PasswordNoteActor)
+	{
+		UWorld* World = GetWorld();
+		UStaticMesh* NoteMesh = LoadObject<UStaticMesh>(nullptr, CampusLoop2PasswordNoteMeshPath);
+		if (!World || !NoteMesh)
+		{
+			return;
+		}
+
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Name = FName(CampusLoop2PasswordNoteActorName);
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* NoteMeshActor = World->SpawnActor<AStaticMeshActor>(CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, SpawnParameters);
+		if (!NoteMeshActor)
+		{
+			return;
+		}
+
+		Loop2PasswordNoteActor = NoteMeshActor;
+		NoteMeshActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
+		if (UStaticMeshComponent* MeshComponent = NoteMeshActor->GetStaticMeshComponent())
+		{
+			MeshComponent->SetMobility(EComponentMobility::Movable);
+			MeshComponent->SetStaticMesh(NoteMesh);
+			MeshComponent->SetCollisionProfileName(TEXT("BlockAll"));
+			MeshComponent->SetGenerateOverlapEvents(false);
+		}
+	}
+
+	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
+	Loop2PasswordNoteActor->SetActorEnableCollision(true);
+	Loop2PasswordNoteActor->SetActorLocationAndRotation(CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	Loop2PasswordNoteActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
+
+	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
+	if (!Loop2PasswordNoteInteractable)
+	{
+		Loop2PasswordNoteInteractable = NewObject<UCampusInteractableComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteInteractable"));
+		Loop2PasswordNoteInteractable->RegisterComponent();
+		Loop2PasswordNoteActor->AddInstanceComponent(Loop2PasswordNoteInteractable);
+	}
+
+	if (Loop2PasswordNoteInteractable)
+	{
+		Loop2PasswordNoteInteractable->InteractionText = NSLOCTEXT("CampusHorror", "PasswordNotePickupInteractionText", "拾取纸条");
+		Loop2PasswordNoteInteractable->bCanInteract = true;
+		Loop2PasswordNoteInteractable->bRestrictToLoopState = true;
+		Loop2PasswordNoteInteractable->RequiredLoopState = ECampusLoopState::Loop2_StealthChase;
+	}
+
+	Loop2PasswordNotePickup = Loop2PasswordNoteActor->FindComponentByClass<UCampusPickupComponent>();
+	if (!Loop2PasswordNotePickup)
+	{
+		Loop2PasswordNotePickup = NewObject<UCampusPickupComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNotePickup"));
+		Loop2PasswordNotePickup->bAutoBindInteractable = false;
+		Loop2PasswordNotePickup->RegisterComponent();
+		Loop2PasswordNoteActor->AddInstanceComponent(Loop2PasswordNotePickup);
+	}
+
+	if (Loop2PasswordNotePickup && Loop2PasswordNoteInteractable)
+	{
+		Loop2PasswordNotePickup->InteractionText = NSLOCTEXT("CampusHorror", "PasswordNotePickupInteractionTextAlt", "拾取纸条");
+		Loop2PasswordNotePickup->ItemId = CampusLoop2PasswordNoteItemId;
+		Loop2PasswordNotePickup->Count = 1;
+		Loop2PasswordNotePickup->bDestroyOwnerAfterPickup = true;
+		Loop2PasswordNotePickup->PickupFlyArcHeight = 0.0f;
+		Loop2PasswordNotePickup->BindInteractable(Loop2PasswordNoteInteractable);
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::EnsureLoop2CabinetInteraction()
+{
+	Loop2CabinetDoorActor = FindLoop2CabinetDoorActor();
+	if (!Loop2CabinetDoorActor)
+	{
+		return;
+	}
+
+	Loop2CabinetDoorActor->SetActorHiddenInGame(false);
+	Loop2CabinetDoorActor->SetActorEnableCollision(true);
+
+	TArray<USceneComponent*> DoorSceneComponents;
+	Loop2CabinetDoorActor->GetComponents<USceneComponent>(DoorSceneComponents);
+	for (USceneComponent* SceneComponent : DoorSceneComponents)
+	{
+		if (SceneComponent)
+		{
+			SceneComponent->SetMobility(EComponentMobility::Movable);
+		}
+	}
+
+	if (UStaticMeshComponent* StaticMeshComponent = Loop2CabinetDoorActor->FindComponentByClass<UStaticMeshComponent>())
+	{
+		StaticMeshComponent->SetMobility(EComponentMobility::Movable);
+		StaticMeshComponent->SetCollisionProfileName(TEXT("BlockAll"));
+	}
+
+	Loop2CabinetDoorInteractable = Loop2CabinetDoorActor->FindComponentByClass<UCampusInteractableComponent>();
+	if (!Loop2CabinetDoorInteractable)
+	{
+		Loop2CabinetDoorInteractable = NewObject<UCampusInteractableComponent>(Loop2CabinetDoorActor, TEXT("Loop2CabinetDoorInteractable"));
+		Loop2CabinetDoorInteractable->RegisterComponent();
+		Loop2CabinetDoorActor->AddInstanceComponent(Loop2CabinetDoorInteractable);
+	}
+
+	if (Loop2CabinetDoorInteractable)
+	{
+		Loop2CabinetDoorInteractable->InteractionText = NSLOCTEXT("CampusHorror", "CabinetDoorLockedInteractionText", "需要写有密码的纸条");
+		Loop2CabinetDoorInteractable->bCanInteract = true;
+		Loop2CabinetDoorInteractable->bRestrictToLoopState = true;
+		Loop2CabinetDoorInteractable->RequiredLoopState = ECampusLoopState::Loop2_StealthChase;
+	}
+
+	Loop2CabinetDoorComponent = Loop2CabinetDoorActor->FindComponentByClass<UCampusDoorComponent>();
+	if (!Loop2CabinetDoorComponent)
+	{
+		Loop2CabinetDoorComponent = NewObject<UCampusDoorComponent>(Loop2CabinetDoorActor, TEXT("Loop2CabinetDoorComponent"));
+		Loop2CabinetDoorComponent->bAutoBindInteractable = false;
+		Loop2CabinetDoorComponent->RegisterComponent();
+		Loop2CabinetDoorActor->AddInstanceComponent(Loop2CabinetDoorComponent);
+	}
+
+	if (Loop2CabinetDoorComponent && Loop2CabinetDoorInteractable)
+	{
+		if (!Loop2CabinetDoorComponent->bIsOpen)
+		{
+			Loop2CabinetDoorActor->SetActorLocationAndRotation(CampusLoop2CabinetDoorClosedLocation, CampusLoop2CabinetDoorClosedRotation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+
+		Loop2CabinetDoorComponent->RequiredItemId = CampusLoop2PasswordNoteItemId;
+		Loop2CabinetDoorComponent->bConsumeRequiredItem = false;
+		Loop2CabinetDoorComponent->bDisableCollisionOnOpen = true;
+		Loop2CabinetDoorComponent->bAnimateOwnerOnOpen = true;
+		Loop2CabinetDoorComponent->OpenYawDegrees = -92.0f;
+		Loop2CabinetDoorComponent->bUseMeshBoundsAsOpenPivot = true;
+		Loop2CabinetDoorComponent->BoundsOpenPivotSide = 1.0f;
+		Loop2CabinetDoorComponent->OpenTravelDelaySeconds = 0.55f;
+		Loop2CabinetDoorComponent->TravelLevelName = NAME_None;
+		Loop2CabinetDoorComponent->InteractionText = NSLOCTEXT("CampusHorror", "CabinetDoorOpenInteractionText", "打开柜门");
+		Loop2CabinetDoorComponent->LockedInteractionText = NSLOCTEXT("CampusHorror", "CabinetDoorNeedNoteInteractionText", "需要写有密码的纸条");
+		Loop2CabinetDoorComponent->OnDoorOpened.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened);
+		Loop2CabinetDoorComponent->OnDoorOpened.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened);
+		Loop2CabinetDoorComponent->BindInteractable(Loop2CabinetDoorInteractable);
+	}
 }
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
@@ -765,7 +947,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 	if (Loop2PlacedKeyInteractable)
 	{
 		Loop2PlacedKeyInteractable->InteractionText = NSLOCTEXT("CampusHorror", "PlacedKeyPickupInteractionText", "拾取钥匙");
-		Loop2PlacedKeyInteractable->bCanInteract = true;
+		Loop2PlacedKeyInteractable->bCanInteract = false;
 		Loop2PlacedKeyInteractable->bRestrictToLoopState = true;
 		Loop2PlacedKeyInteractable->RequiredLoopState = ECampusLoopState::Loop2_StealthChase;
 	}
@@ -782,12 +964,14 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 	if (Loop2PlacedKeyPickup && Loop2PlacedKeyInteractable)
 	{
 		Loop2PlacedKeyPickup->InteractionText = NSLOCTEXT("CampusHorror", "PlacedKeyPickupInteractionTextAlt", "拾取钥匙");
-		Loop2PlacedKeyPickup->ItemId = FName(TEXT("ClassroomKey"));
+		Loop2PlacedKeyPickup->ItemId = CampusLoop2ClassroomKeyItemId;
 		Loop2PlacedKeyPickup->Count = 1;
 		Loop2PlacedKeyPickup->bDestroyOwnerAfterPickup = true;
 		Loop2PlacedKeyPickup->PickupFlyArcHeight = 0.0f;
 		Loop2PlacedKeyPickup->BindInteractable(Loop2PlacedKeyInteractable);
 	}
+
+	RefreshLoop2PlacedKeyAvailability();
 }
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedDoorInteractions()
@@ -846,7 +1030,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedDoorInteractions()
 
 		if (DoorComponent && DoorInteractable)
 		{
-			DoorComponent->RequiredItemId = FName(TEXT("ClassroomKey"));
+			DoorComponent->RequiredItemId = CampusLoop2ClassroomKeyItemId;
 			DoorComponent->bConsumeRequiredItem = false;
 			DoorComponent->bDisableCollisionOnOpen = true;
 			DoorComponent->bAnimateOwnerOnOpen = false;
@@ -1039,6 +1223,81 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PlacedKeyActor() const
 		}
 
 		if (Actor->GetName().Contains(CampusLoop2PlacedKeyLabel) || Actor->GetActorNameOrLabel().Contains(CampusLoop2PlacedKeyLabel))
+		{
+			return Actor;
+		}
+	}
+
+	return nullptr;
+}
+
+bool UCampusLoop1RuntimeSubsystem::PlayerHasLoop2Item(FName ItemId) const
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	const UCampusInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->FindComponentByClass<UCampusInventoryComponent>() : nullptr;
+	return Inventory && Inventory->HasItem(ItemId);
+}
+
+void UCampusLoop1RuntimeSubsystem::RefreshLoop2PlacedKeyAvailability()
+{
+	if (!Loop2PlacedKeyInteractable)
+	{
+		return;
+	}
+
+	const bool bCabinetOpen = Loop2CabinetDoorComponent && Loop2CabinetDoorComponent->bIsOpen;
+	Loop2PlacedKeyInteractable->bCanInteract = bCabinetOpen;
+	Loop2PlacedKeyInteractable->InteractionText = bCabinetOpen
+		? NSLOCTEXT("CampusHorror", "PlacedKeyPickupInteractionTextWhenCabinetOpen", "拾取钥匙")
+		: FText::GetEmpty();
+}
+
+AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PasswordNoteActor() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		if (Actor->GetName().Equals(CampusLoop2PasswordNoteActorName) || Actor->GetActorNameOrLabel().Equals(CampusLoop2PasswordNoteActorName))
+		{
+			return Actor;
+		}
+	}
+
+	return nullptr;
+}
+
+AActor* UCampusLoop1RuntimeSubsystem::FindLoop2CabinetDoorActor() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		const FString ActorName = Actor->GetName();
+		const FString ActorLabel = Actor->GetActorNameOrLabel();
+		if (ActorName.Equals(CampusLoop2CabinetDoorLabel, ESearchCase::IgnoreCase) || ActorLabel.Equals(CampusLoop2CabinetDoorLabel, ESearchCase::IgnoreCase))
 		{
 			return Actor;
 		}
