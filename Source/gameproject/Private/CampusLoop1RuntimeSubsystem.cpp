@@ -40,11 +40,15 @@ const FName CampusLoop2ClassroomKeyItemId(TEXT("ClassroomKey"));
 const TCHAR* CampusLoop2PasswordNoteActorName = TEXT("CampusLoop2PasswordNote");
 const TCHAR* CampusLoop2PasswordNoteMeshPath = TEXT("/Game/VOL19_Office/Meshes/LP/SM_Stationary_Set_01w.SM_Stationary_Set_01w");
 const TCHAR* CampusLoop2CabinetDoorLabel = TEXT("SM_Podium_02_Door3");
-const FVector CampusLoop2PasswordNoteLocation(505.0f, 220.0f, 94.0f);
+const FVector CampusLoop2PasswordNoteLocation(505.0f, 220.0f, 4.0f);
 const FRotator CampusLoop2PasswordNoteRotation(0.0f, 22.0f, 0.0f);
 const FVector CampusLoop2PasswordNoteScale(1.65f, 1.65f, 1.65f);
 const FVector CampusLoop2CabinetDoorClosedLocation(-622.0f, 269.0f, 98.0f);
 const FRotator CampusLoop2CabinetDoorClosedRotation(0.0f, -90.0f, 0.0f);
+const FVector CampusLoop2CabinetKeyLocation(-652.0f, 286.0f, 4.0f);
+const FRotator CampusLoop2CabinetKeyRotation(0.0f, -35.0f, 0.0f);
+const FVector CampusLoop2CabinetKeyScale(1.2f, 1.2f, 1.2f);
+constexpr float CampusLoop2PickupFloorZ = 2.0f;
 const TCHAR* CampusLoop2DoorLabels[] = { TEXT("Door_01_SM"), TEXT("Door_01_SM2") };
 const FName CampusLoop2HallwayLevelName(TEXT("/Game/zoulang"));
 const FLinearColor CampusLoop2LightColor(1.0f, 0.07f, 0.025f, 1.0f);
@@ -801,8 +805,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 
 	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
 	Loop2PasswordNoteActor->SetActorEnableCollision(true);
-	Loop2PasswordNoteActor->SetActorLocationAndRotation(CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, false, nullptr, ETeleportType::TeleportPhysics);
-	Loop2PasswordNoteActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
+	PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
 
 	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
 	if (!Loop2PasswordNoteInteractable)
@@ -914,6 +917,26 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2CabinetInteraction()
 		Loop2CabinetDoorComponent->OnDoorOpened.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened);
 		Loop2CabinetDoorComponent->BindInteractable(Loop2CabinetDoorInteractable);
 	}
+
+	if (!Loop2CabinetHintLight)
+	{
+		Loop2CabinetHintLight = NewObject<UPointLightComponent>(Loop2CabinetDoorActor, TEXT("Loop2CabinetHintLight"));
+		Loop2CabinetHintLight->SetMobility(EComponentMobility::Movable);
+		Loop2CabinetHintLight->SetupAttachment(Loop2CabinetDoorActor->GetRootComponent());
+		Loop2CabinetHintLight->RegisterComponent();
+		Loop2CabinetDoorActor->AddInstanceComponent(Loop2CabinetHintLight);
+	}
+
+	if (Loop2CabinetHintLight)
+	{
+		Loop2CabinetHintLight->SetRelativeLocation(FVector(-18.0f, 0.0f, 22.0f));
+		Loop2CabinetHintLight->SetLightColor(FLinearColor(1.0f, 0.06f, 0.03f, 1.0f));
+		Loop2CabinetHintLight->SetIntensity(260.0f);
+		Loop2CabinetHintLight->SetAttenuationRadius(120.0f);
+		Loop2CabinetHintLight->SetSourceRadius(24.0f);
+		Loop2CabinetHintLight->SetCastShadows(false);
+		Loop2CabinetHintLight->SetVisibility(true, true);
+	}
 }
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
@@ -926,6 +949,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 
 	Loop2PlacedKeyActor->SetActorHiddenInGame(false);
 	Loop2PlacedKeyActor->SetActorEnableCollision(true);
+	PlaceActorVisualBottomAtFloor(Loop2PlacedKeyActor, CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, CampusLoop2CabinetKeyScale, CampusLoop2PickupFloorZ);
 	TArray<USceneComponent*> KeySceneComponents;
 	Loop2PlacedKeyActor->GetComponents<USceneComponent>(KeySceneComponents);
 	for (USceneComponent* SceneComponent : KeySceneComponents)
@@ -1373,6 +1397,38 @@ void UCampusLoop1RuntimeSubsystem::StartHallwayEscape()
 		ActiveChaser->OnCaughtActor.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleChaserCaught);
 		ActiveChaser->StartChasingPlayer();
 	}
+}
+
+void UCampusLoop1RuntimeSubsystem::PlaceActorVisualBottomAtFloor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation, const FVector& TargetScale, float FloorZ) const
+{
+	if (!Actor)
+	{
+		return;
+	}
+
+	Actor->SetActorScale3D(TargetScale);
+	Actor->SetActorLocationAndRotation(TargetLocation, TargetRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	FBox Bounds(EForceInit::ForceInit);
+	TArray<UPrimitiveComponent*> PrimitiveComponents;
+	Actor->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+	for (const UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+	{
+		if (!PrimitiveComponent || !PrimitiveComponent->IsVisible())
+		{
+			continue;
+		}
+
+		Bounds += PrimitiveComponent->Bounds.GetBox();
+	}
+
+	if (!Bounds.IsValid)
+	{
+		return;
+	}
+
+	const float BottomOffset = FloorZ - Bounds.Min.Z;
+	Actor->AddActorWorldOffset(FVector(0.0f, 0.0f, BottomOffset), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void UCampusLoop1RuntimeSubsystem::HandleChaserCaught(AActor* CaughtActor)

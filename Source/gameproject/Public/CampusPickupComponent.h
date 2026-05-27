@@ -60,7 +60,7 @@ private:
 	void RefreshInteractionText();
 	void CompletePickup();
 	FVector ResolvePickupTargetVisualCenter(AActor* Picker) const;
-	FVector ResolvePickupVisualCenterOffset(AActor* PickupOwner) const;
+	FVector ResolvePickupVisualCenter(AActor* PickupOwner) const;
 	void MakeOwnerMovable() const;
 
 	UPROPERTY()
@@ -70,7 +70,6 @@ private:
 	TObjectPtr<AActor> PendingPicker;
 
 	FVector PickupStartLocation;
-	FVector PickupVisualCenterOffset;
 	FVector PickupStartVisualCenter;
 	FVector PickupTargetVisualCenter;
 	FVector PickupStartScale;

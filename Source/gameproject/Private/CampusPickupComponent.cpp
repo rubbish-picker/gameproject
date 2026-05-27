@@ -3,10 +3,12 @@
 #include "CampusInteractableComponent.h"
 #include "CampusHorrorHUD.h"
 #include "CampusInventoryComponent.h"
+#include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
@@ -57,13 +59,9 @@ void UCampusPickupComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		NewVisualCenter.Z += FMath::Sin(SmoothAlpha * PI) * PickupFlyArcHeight;
 	}
 	const FVector NewScale = FMath::Lerp(PickupStartScale, PickupStartScale * 0.12f, SmoothAlpha);
-	const FVector ScaleRatio(
-		FMath::IsNearlyZero(PickupStartScale.X) ? 1.0f : NewScale.X / PickupStartScale.X,
-		FMath::IsNearlyZero(PickupStartScale.Y) ? 1.0f : NewScale.Y / PickupStartScale.Y,
-		FMath::IsNearlyZero(PickupStartScale.Z) ? 1.0f : NewScale.Z / PickupStartScale.Z);
-	const FVector NewLocation = NewVisualCenter - PickupVisualCenterOffset * ScaleRatio;
-	Owner->SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
 	Owner->SetActorScale3D(NewScale);
+	const FVector CurrentVisualCenter = ResolvePickupVisualCenter(Owner);
+	Owner->AddActorWorldOffset(NewVisualCenter - CurrentVisualCenter, false, nullptr, ETeleportType::TeleportPhysics);
 
 	if (Alpha >= 1.0f)
 	{
@@ -113,8 +111,7 @@ bool UCampusPickupComponent::Pickup(AActor* Picker)
 			PendingPicker = Picker;
 			PickupStartLocation = Owner->GetActorLocation();
 			PickupStartScale = Owner->GetActorScale3D();
-			PickupVisualCenterOffset = ResolvePickupVisualCenterOffset(Owner);
-			PickupStartVisualCenter = PickupStartLocation + PickupVisualCenterOffset;
+			PickupStartVisualCenter = ResolvePickupVisualCenter(Owner);
 			PickupTargetVisualCenter = ResolvePickupTargetVisualCenter(Picker);
 			PickupElapsedSeconds = 0.0f;
 			bPickupInProgress = true;
@@ -185,9 +182,26 @@ FVector UCampusPickupComponent::ResolvePickupTargetVisualCenter(AActor* Picker) 
 	{
 		if (const ACharacter* Character = Cast<ACharacter>(Picker))
 		{
-			if (const UCapsuleComponent* CapsuleComponent = Character->GetCapsuleComponent())
+			if (const APawn* Pawn = Cast<APawn>(Character))
 			{
-				PickerBodyCenter = CapsuleComponent->GetComponentLocation();
+				if (const AController* Controller = Pawn->GetController())
+				{
+					FRotator ViewRotation;
+					Controller->GetPlayerViewPoint(PickerBodyCenter, ViewRotation);
+				}
+				else if (const UCameraComponent* CameraComponent = Character->FindComponentByClass<UCameraComponent>())
+				{
+					PickerBodyCenter = CameraComponent->GetComponentLocation();
+				}
+			}
+			else if (const UCameraComponent* CameraComponent = Character->FindComponentByClass<UCameraComponent>())
+			{
+				PickerBodyCenter = CameraComponent->GetComponentLocation();
+			}
+			else if (const UCapsuleComponent* CapsuleComponent = Character->GetCapsuleComponent())
+			{
+				const float HalfHeight = CapsuleComponent->GetScaledCapsuleHalfHeight();
+				PickerBodyCenter = CapsuleComponent->GetComponentLocation() + FVector(0.0f, 0.0f, HalfHeight * 0.62f);
 			}
 			else
 			{
@@ -196,14 +210,17 @@ FVector UCampusPickupComponent::ResolvePickupTargetVisualCenter(AActor* Picker) 
 		}
 		else
 		{
-			PickerBodyCenter = Picker->GetActorLocation();
+			FVector BoundsOrigin = Picker->GetActorLocation();
+			FVector BoundsExtent = FVector::ZeroVector;
+			Picker->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+			PickerBodyCenter = BoundsOrigin + FVector(0.0f, 0.0f, BoundsExtent.Z * 0.35f);
 		}
 	}
 
 	return PickerBodyCenter;
 }
 
-FVector UCampusPickupComponent::ResolvePickupVisualCenterOffset(AActor* PickupOwner) const
+FVector UCampusPickupComponent::ResolvePickupVisualCenter(AActor* PickupOwner) const
 {
 	if (!PickupOwner)
 	{
@@ -229,7 +246,7 @@ FVector UCampusPickupComponent::ResolvePickupVisualCenterOffset(AActor* PickupOw
 		}
 	}
 
-	return BestPrimitive ? BestPrimitive->Bounds.Origin - PickupOwner->GetActorLocation() : FVector::ZeroVector;
+	return BestPrimitive ? BestPrimitive->Bounds.Origin : PickupOwner->GetActorLocation();
 }
 
 void UCampusPickupComponent::MakeOwnerMovable() const

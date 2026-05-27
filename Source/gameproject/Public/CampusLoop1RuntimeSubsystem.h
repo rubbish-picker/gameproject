@@ -12,6 +12,7 @@ class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
 class ULightComponent;
+class UPointLightComponent;
 class USkyLightComponent;
 class USpotLightComponent;
 
@@ -84,6 +85,7 @@ private:
 	void EnsureLoop2TeacherVision();
 	void DisableLoop2TeacherVision();
 	void UpdateLoop2TeacherSweep();
+	void PlaceActorVisualBottomAtFloor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation, const FVector& TargetScale, float FloorZ) const;
 	void RefreshLoop2PlacedKeyAvailability();
 	bool PlayerHasLoop2Item(FName ItemId) const;
 	AActor* FindLoop2PasswordNoteActor() const;
@@ -133,6 +135,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusDoorComponent> Loop2CabinetDoorComponent;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> Loop2CabinetHintLight;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;
