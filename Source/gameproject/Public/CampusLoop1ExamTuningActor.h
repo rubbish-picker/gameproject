@@ -18,6 +18,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Loop1 Tuning", meta = (ClampMin = "1.0", UIMin = "1.0", UIMax = "4.0"))
 	float PreviewStartScale = 2.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Loop1 Tuning", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "2.0"))
+	float HoldRequiredSeconds = 0.75f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Loop1 Tuning", meta = (ClampMin = "10.0", UIMin = "10.0", UIMax = "400.0"))
+	float DragRequiredDistance = 120.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Loop1 Tuning", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	FVector2D ButtonPosition1 = FVector2D(0.05f, 0.07f);
 

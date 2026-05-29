@@ -17,6 +17,13 @@ class UVerticalBox;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FCampusLoop1ExamWidgetSimpleSignature);
 
+enum class ECampusLoop1ExamPromptType : uint8
+{
+	Click,
+	Hold,
+	Drag
+};
+
 UCLASS()
 class GAMEPROJECT_API UCampusLoop1ExamWidget : public UUserWidget
 {
@@ -61,7 +68,31 @@ private:
 	UFUNCTION()
 	void HandleButtonSixClicked();
 
+	UFUNCTION()
+	void HandleButtonOnePressed();
+
+	UFUNCTION()
+	void HandleButtonTwoPressed();
+
+	UFUNCTION()
+	void HandleButtonThreePressed();
+
+	UFUNCTION()
+	void HandleButtonFourPressed();
+
+	UFUNCTION()
+	void HandleButtonFivePressed();
+
+	UFUNCTION()
+	void HandleButtonSixPressed();
+
+	UFUNCTION()
+	void HandleButtonReleased();
+
 	void HandleAnswer(int32 ButtonIndex);
+	void HandleButtonPressed(int32 ButtonIndex);
+	void CompleteCurrentPrompt();
+	void RegisterMistake();
 	void CompleteExam();
 	void FailExam();
 	void BroadcastExamCompleted();
@@ -72,12 +103,28 @@ private:
 	void ShowNextPrompt();
 	void SetActiveButton(int32 ButtonIndex);
 	void UpdatePromptPreview(float InDeltaTime);
+	void UpdateHoldInteraction(float InDeltaTime);
+	void UpdateDragInteraction();
+	void ResetInteractionState();
+	void ResetButtonVisuals();
+	void UpdateHoldButtonVisual(int32 ButtonIndex, float Progress, bool bShowHoldStyle);
+	void CreateDragCues();
+	void UpdateDragCueVisibility();
+	void UpdateDragCuePlacement();
 	void RefreshButtonPlacements();
 	UOverlay* CreateExamButton(int32 ButtonIndex);
 	UCanvasPanelSlot* GetButtonSlot(int32 ButtonIndex) const;
 	float GetPreviewLeadSeconds() const;
 	float GetPreviewStartScale() const;
+	float GetHoldRequiredSeconds() const;
+	float GetDragRequiredDistance() const;
+	FVector2D GetButtonCenterPosition(int32 ButtonIndex) const;
+	FVector2D GetDragTargetOffset(int32 ButtonIndex) const;
 	FVector2D GetFallbackButtonPosition(int32 ButtonIndex) const;
+	FVector2D GetSlateViewportSize() const;
+	FVector2D GetMousePositionInViewport() const;
+	bool CanInteractWithButton(int32 ButtonIndex) const;
+	bool HasReachedDragTarget() const;
 
 	UPROPERTY()
 	TObjectPtr<UCanvasPanel> CanvasRoot;
@@ -110,7 +157,22 @@ private:
 	TArray<TObjectPtr<UBorder>> ExamButtonVisuals;
 
 	UPROPERTY()
+	TArray<TObjectPtr<UBorder>> ExamButtonHoldFills;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UBorder>> ExamButtonRings;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> DragPathLine;
+
+	UPROPERTY()
+	TObjectPtr<UOverlay> DragTargetRoot;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> DragTargetRing;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> DragTargetDot;
 
 	int32 StepCount = 8;
 	int32 CurrentStep = 0;
@@ -118,14 +180,24 @@ private:
 	int32 PreviewButtonIndex = INDEX_NONE;
 	int32 MistakeCount = 0;
 	TArray<int32> PromptSequence;
+	TArray<ECampusLoop1ExamPromptType> PromptTypes;
+	ECampusLoop1ExamPromptType ActivePromptType = ECampusLoop1ExamPromptType::Click;
 	float TimeLimitSeconds = 20.0f;
 	float RemainingSeconds = 20.0f;
 	float PreviewElapsedSeconds = 0.0f;
+	float HoldElapsedSeconds = 0.0f;
+	float DragDistance = 0.0f;
+	int32 PressedButtonIndex = INDEX_NONE;
+	FVector2D DragStartPosition = FVector2D::ZeroVector;
+	FVector2D ActiveDragTargetOffset = FVector2D::ZeroVector;
+	FVector2D LastMousePosition = FVector2D::ZeroVector;
 	bool bRunning = false;
 	bool bShowingOutcome = false;
 	bool bSucceeded = false;
 	bool bWaitingForNextPrompt = false;
 	bool bPromptPreviewActive = false;
+	bool bHoldActive = false;
+	bool bDragActive = false;
 	FTimerHandle OutcomeTimerHandle;
 	FTimerHandle PromptTimerHandle;
 	FTimerHandle PromptPreviewTimerHandle;
