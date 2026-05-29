@@ -77,13 +77,13 @@ constexpr float CampusLoop2TeacherResetDelaySeconds = 0.6f;
 const FLinearColor CampusLoop3LightColor(0.72f, 0.78f, 0.92f, 1.0f);
 constexpr float CampusLoop3LightIntensityMultiplier = 0.92f;
 
-FRotator CampusLookAtYaw(const FVector& From, const FVector& To)
+static FRotator CampusRuntimeLookAtYaw(const FVector& From, const FVector& To)
 {
 	const FVector FlatDirection(To.X - From.X, To.Y - From.Y, 0.0f);
 	return FlatDirection.IsNearlyZero() ? FRotator::ZeroRotator : FlatDirection.Rotation();
 }
 
-FRotator CampusLookAtView(const FVector& From, const FVector& To)
+static FRotator CampusRuntimeLookAtView(const FVector& From, const FVector& To)
 {
 	return (To - From).Rotation();
 }
@@ -214,8 +214,8 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 		const FVector SeatedFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1SeatedLocation);
 		const FVector SeatedLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, SeatedFootPoint);
 		const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
-		const FRotator BodyRotation = CampusLookAtYaw(SeatedLocation, DeskFocusLocation);
-		const FRotator ViewRotation = CampusLookAtView(SeatedLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
+		const FRotator BodyRotation = CampusRuntimeLookAtYaw(SeatedLocation, DeskFocusLocation);
+		const FRotator ViewRotation = CampusRuntimeLookAtView(SeatedLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 		Pawn->SetActorEnableCollision(false);
 		Pawn->SetActorLocation(SeatedLocation);
 		Pawn->SetActorRotation(BodyRotation);
@@ -273,8 +273,8 @@ void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 			const FVector AfterExamFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
 			const FVector AfterExamLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, AfterExamFootPoint);
 			const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
-			const FRotator BodyRotation = CampusLookAtYaw(AfterExamLocation, DeskFocusLocation);
-			const FRotator ViewRotation = CampusLookAtView(AfterExamLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
+			const FRotator BodyRotation = CampusRuntimeLookAtYaw(AfterExamLocation, DeskFocusLocation);
+			const FRotator ViewRotation = CampusRuntimeLookAtView(AfterExamLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 			Pawn->SetActorEnableCollision(true);
 			Pawn->SetActorLocation(AfterExamLocation, false, nullptr, ETeleportType::TeleportPhysics);
 			Pawn->SetActorRotation(BodyRotation);
@@ -432,8 +432,8 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerToLoopStart() const
 	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1StartLocation);
 	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
 	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
-	const FRotator BodyRotation = CampusLookAtYaw(TargetLocation, DeskFocusLocation);
-	const FRotator ViewRotation = CampusLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
+	const FRotator BodyRotation = CampusRuntimeLookAtYaw(TargetLocation, DeskFocusLocation);
+	const FRotator ViewRotation = CampusRuntimeLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 	Pawn->SetActorEnableCollision(true);
 	Pawn->SetActorLocation(TargetLocation);
 	Pawn->SetActorRotation(BodyRotation);
@@ -461,8 +461,8 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
 	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
 	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
-	const FRotator BodyRotation = CampusLookAtYaw(TargetLocation, DeskFocusLocation);
-	const FRotator ViewRotation = CampusLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
+	const FRotator BodyRotation = CampusRuntimeLookAtYaw(TargetLocation, DeskFocusLocation);
+	const FRotator ViewRotation = CampusRuntimeLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
 	Pawn->SetActorEnableCollision(true);
 	Pawn->SetActorLocation(TargetLocation, false, nullptr, ETeleportType::TeleportPhysics);
 	Pawn->SetActorRotation(BodyRotation);

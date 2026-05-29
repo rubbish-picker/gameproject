@@ -11,13 +11,13 @@
 
 namespace
 {
-FRotator CampusLookAtYaw(const FVector& From, const FVector& To)
+static FRotator CampusExamManagerLookAtYaw(const FVector& From, const FVector& To)
 {
 	const FVector FlatDirection(To.X - From.X, To.Y - From.Y, 0.0f);
 	return FlatDirection.IsNearlyZero() ? FRotator::ZeroRotator : FlatDirection.Rotation();
 }
 
-FRotator CampusLookAtView(const FVector& From, const FVector& To)
+static FRotator CampusExamManagerLookAtView(const FVector& From, const FVector& To)
 {
 	return (To - From).Rotation();
 }
@@ -121,8 +121,8 @@ void ACampusLoop1ExamManager::ResetPlayerToStart()
 	}
 
 	const FVector DeskFocus = Loop1StartLocation + FVector(60.0f, 0.0f, 23.0f);
-	const FRotator BodyRotation = CampusLookAtYaw(Loop1StartLocation, DeskFocus);
-	const FRotator ViewRotation = CampusLookAtView(Loop1StartLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocus);
+	const FRotator BodyRotation = CampusExamManagerLookAtYaw(Loop1StartLocation, DeskFocus);
+	const FRotator ViewRotation = CampusExamManagerLookAtView(Loop1StartLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocus);
 	Pawn->SetActorLocation(Loop1StartLocation);
 	Pawn->SetActorRotation(BodyRotation);
 	if (AController* Controller = Pawn->GetController())
