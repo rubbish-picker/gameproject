@@ -138,6 +138,10 @@ Content/**/*.webp
 Content/**/*.url
 Content/**/*.txt
 
+# FBX import workspace and generated assets are shared outside Git.
+/FBX/
+/Content/FBX/
+
 # Plugin generated files
 Plugins/*/Binaries/
 Plugins/*/Intermediate/

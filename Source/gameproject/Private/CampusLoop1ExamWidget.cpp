@@ -25,6 +25,10 @@ constexpr int32 CampusLoop1ButtonCount = 6;
 constexpr float CampusLoop1PromptGapSeconds = 1.5f;
 constexpr float CampusLoop1ButtonDiameter = 96.0f;
 constexpr float CampusLoop1RingThickness = 6.0f;
+constexpr float CampusLoop1DragPathThickness = 8.0f;
+constexpr float CampusLoop1DragTargetDiameter = 58.0f;
+constexpr float CampusLoop1DragTargetDotDiameter = 18.0f;
+constexpr float CampusLoop1DragTargetTolerance = 54.0f;
 const TCHAR* CampusLoop1ExamTuningActorName = TEXT("Loop1ExamTuning");
 
 FSlateFontInfo CampusExamFont(int32 Size)
@@ -48,6 +52,16 @@ FLinearColor GetExamButtonColor(int32 ButtonIndex)
 }
 
 FSlateBrush MakeFilledCircleBrush(const FLinearColor& FillColor)
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(FillColor);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
+	Brush.OutlineSettings.Width = 0.0f;
+	return Brush;
+}
+
+FSlateBrush MakeRoundedBoxBrush(const FLinearColor& FillColor)
 {
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
@@ -148,8 +162,10 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 
 	ExamButtons.Reset();
 	ExamButtonVisuals.Reset();
+	ExamButtonHoldFills.Reset();
 	ExamButtonRoots.Reset();
 	ExamButtonRings.Reset();
+	CreateDragCues();
 	for (int32 ButtonIndex = 0; ButtonIndex < CampusLoop1ButtonCount; ++ButtonIndex)
 	{
 		ExamButtonRoots.Add(CreateExamButton(ButtonIndex));
@@ -182,6 +198,25 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 		const int32 SwapIndex = FMath::RandRange(Index, PromptSequence.Num() - 1);
 		PromptSequence.Swap(Index, SwapIndex);
 	}
+
+	PromptTypes.Reset();
+	static const ECampusLoop1ExamPromptType PromptTypePattern[] =
+	{
+		ECampusLoop1ExamPromptType::Click,
+		ECampusLoop1ExamPromptType::Hold,
+		ECampusLoop1ExamPromptType::Drag
+	};
+	for (int32 StepIndex = 0; StepIndex < StepCount; ++StepIndex)
+	{
+		PromptTypes.Add(PromptTypePattern[StepIndex % UE_ARRAY_COUNT(PromptTypePattern)]);
+	}
+	for (int32 Index = 0; Index < PromptTypes.Num(); ++Index)
+	{
+		const int32 SwapIndex = FMath::RandRange(Index, PromptTypes.Num() - 1);
+		PromptTypes.Swap(Index, SwapIndex);
+	}
+
+	ActivePromptType = ECampusLoop1ExamPromptType::Click;
 	bRunning = true;
 	bShowingOutcome = false;
 	bSucceeded = false;
@@ -189,6 +224,7 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	bPromptPreviewActive = false;
 	PreviewElapsedSeconds = 0.0f;
 	PreviewButtonIndex = INDEX_NONE;
+	ResetInteractionState();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OutcomeTimerHandle);
@@ -211,6 +247,7 @@ void UCampusLoop1ExamWidget::StopExam()
 		World->GetTimerManager().ClearTimer(PromptPreviewTimerHandle);
 	}
 	SetActiveButton(INDEX_NONE);
+	ResetInteractionState();
 }
 
 void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -230,6 +267,9 @@ void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	}
 
 	UpdatePromptPreview(InDeltaTime);
+	UpdateHoldInteraction(InDeltaTime);
+	UpdateDragInteraction();
+	UpdateDragCuePlacement();
 	UpdateDisplay();
 }
 
@@ -268,20 +308,122 @@ void UCampusLoop1ExamWidget::HandleButtonSixClicked()
 	HandleAnswer(5);
 }
 
+void UCampusLoop1ExamWidget::HandleButtonOnePressed()
+{
+	HandleButtonPressed(0);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonTwoPressed()
+{
+	HandleButtonPressed(1);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonThreePressed()
+{
+	HandleButtonPressed(2);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonFourPressed()
+{
+	HandleButtonPressed(3);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonFivePressed()
+{
+	HandleButtonPressed(4);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonSixPressed()
+{
+	HandleButtonPressed(5);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonReleased()
+{
+	if (bHoldActive)
+	{
+		if (HoldElapsedSeconds >= GetHoldRequiredSeconds())
+		{
+			CompleteCurrentPrompt();
+		}
+		else
+		{
+			RegisterMistake();
+			ResetInteractionState();
+		}
+		return;
+	}
+
+	if (bDragActive)
+	{
+		if (HasReachedDragTarget())
+		{
+			CompleteCurrentPrompt();
+		}
+		else
+		{
+			RegisterMistake();
+			ResetInteractionState();
+		}
+	}
+}
+
 void UCampusLoop1ExamWidget::HandleAnswer(int32 ButtonIndex)
+{
+	if (ActivePromptType != ECampusLoop1ExamPromptType::Click)
+	{
+		return;
+	}
+
+	if (!CanInteractWithButton(ButtonIndex))
+	{
+		RegisterMistake();
+		return;
+	}
+
+	CompleteCurrentPrompt();
+}
+
+void UCampusLoop1ExamWidget::HandleButtonPressed(int32 ButtonIndex)
+{
+	if (ActivePromptType == ECampusLoop1ExamPromptType::Click)
+	{
+		return;
+	}
+
+	if (!CanInteractWithButton(ButtonIndex))
+	{
+		RegisterMistake();
+		return;
+	}
+
+	PressedButtonIndex = ButtonIndex;
+	HoldElapsedSeconds = 0.0f;
+	DragDistance = 0.0f;
+	DragStartPosition = GetMousePositionInViewport();
+	ActiveDragTargetOffset = GetDragTargetOffset(ButtonIndex);
+	LastMousePosition = DragStartPosition;
+
+	if (ActivePromptType == ECampusLoop1ExamPromptType::Hold)
+	{
+		bHoldActive = true;
+		bDragActive = false;
+	}
+	else if (ActivePromptType == ECampusLoop1ExamPromptType::Drag)
+	{
+		bDragActive = true;
+		bHoldActive = false;
+	}
+}
+
+void UCampusLoop1ExamWidget::CompleteCurrentPrompt()
 {
 	if (!bRunning || bWaitingForNextPrompt)
 	{
 		return;
 	}
 
-	if (ButtonIndex != ExpectedButton)
-	{
-		++MistakeCount;
-		UpdateDisplay();
-		return;
-	}
-
+	ResetInteractionState();
 	++CurrentStep;
 	if (CurrentStep >= StepCount)
 	{
@@ -293,6 +435,17 @@ void UCampusLoop1ExamWidget::HandleAnswer(int32 ButtonIndex)
 	UpdateDisplay();
 }
 
+void UCampusLoop1ExamWidget::RegisterMistake()
+{
+	if (!bRunning || bWaitingForNextPrompt || bPromptPreviewActive || bShowingOutcome)
+	{
+		return;
+	}
+
+	++MistakeCount;
+	UpdateDisplay();
+}
+
 void UCampusLoop1ExamWidget::CompleteExam()
 {
 	bRunning = false;
@@ -300,6 +453,7 @@ void UCampusLoop1ExamWidget::CompleteExam()
 	bSucceeded = true;
 	bWaitingForNextPrompt = false;
 	bPromptPreviewActive = false;
+	ResetInteractionState();
 	SetActiveButton(INDEX_NONE);
 	UpdateDisplay();
 	if (UWorld* World = GetWorld())
@@ -321,6 +475,7 @@ void UCampusLoop1ExamWidget::FailExam()
 	bSucceeded = false;
 	bWaitingForNextPrompt = false;
 	bPromptPreviewActive = false;
+	ResetInteractionState();
 	SetActiveButton(INDEX_NONE);
 	UpdateDisplay();
 	if (UWorld* World = GetWorld())
@@ -371,11 +526,21 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 
 	if (PromptText)
 	{
+		FText ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptClick", "点击圆形按键");
+		if (ActivePromptType == ECampusLoop1ExamPromptType::Hold)
+		{
+			ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptHold", "长按圆形按键");
+		}
+		else if (ActivePromptType == ECampusLoop1ExamPromptType::Drag)
+		{
+			ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptDrag", "拖动圆形按键");
+		}
+
 		PromptText->SetText(bPromptPreviewActive
-			? NSLOCTEXT("CampusHorror", "Loop1PromptPreview", "观察收缩圆环，准备点击")
+			? NSLOCTEXT("CampusHorror", "Loop1PromptPreview", "准备")
 			: (bWaitingForNextPrompt
 				? NSLOCTEXT("CampusHorror", "Loop1PromptWaiting", "等待下一个按键")
-				: NSLOCTEXT("CampusHorror", "Loop1Prompt", "点击出现的圆形按键")));
+				: ActivePrompt));
 	}
 	if (StatusText)
 	{
@@ -400,6 +565,7 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 void UCampusLoop1ExamWidget::ScheduleNextPrompt()
 {
 	bWaitingForNextPrompt = true;
+	ResetInteractionState();
 	SetActiveButton(INDEX_NONE);
 	if (UWorld* World = GetWorld())
 	{
@@ -420,6 +586,7 @@ void UCampusLoop1ExamWidget::ShowPromptPreview()
 
 	bWaitingForNextPrompt = false;
 	PreviewElapsedSeconds = 0.0f;
+	ActivePromptType = PromptTypes.IsValidIndex(CurrentStep) ? PromptTypes[CurrentStep] : ECampusLoop1ExamPromptType::Click;
 	if (PromptSequence.Num() == 0)
 	{
 		PreviewButtonIndex = 0;
@@ -431,6 +598,7 @@ void UCampusLoop1ExamWidget::ShowPromptPreview()
 
 	bPromptPreviewActive = true;
 	ExpectedButton = INDEX_NONE;
+	ResetInteractionState();
 	SetActiveButton(PreviewButtonIndex);
 	const float PreviewLeadSeconds = GetPreviewLeadSeconds();
 	if (UWorld* World = GetWorld())
@@ -472,7 +640,16 @@ void UCampusLoop1ExamWidget::SetActiveButton(int32 ButtonIndex)
 			const bool bShowRing = PreviewButtonIndex == Index && bPromptPreviewActive;
 			RingBorder->SetVisibility(bShowRing ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
 		}
+
+		const bool bIsPreview = PreviewButtonIndex == Index && bPromptPreviewActive;
+		const bool bIsActive = ButtonIndex == Index;
+		const bool bShowHoldStyle = ActivePromptType == ECampusLoop1ExamPromptType::Hold && (bIsActive || bIsPreview);
+		const float HoldProgress = bHoldActive && PressedButtonIndex == Index && GetHoldRequiredSeconds() > 0.0f
+			? FMath::Clamp(HoldElapsedSeconds / GetHoldRequiredSeconds(), 0.0f, 1.0f)
+			: 0.0f;
+		UpdateHoldButtonVisual(Index, HoldProgress, bShowHoldStyle);
 	}
+	UpdateDragCueVisibility();
 }
 
 void UCampusLoop1ExamWidget::UpdatePromptPreview(float InDeltaTime)
@@ -497,6 +674,236 @@ void UCampusLoop1ExamWidget::UpdatePromptPreview(float InDeltaTime)
 	}
 }
 
+void UCampusLoop1ExamWidget::UpdateHoldInteraction(float InDeltaTime)
+{
+	if (!bHoldActive || !CanInteractWithButton(PressedButtonIndex))
+	{
+		return;
+	}
+
+	HoldElapsedSeconds = FMath::Min(GetHoldRequiredSeconds(), HoldElapsedSeconds + InDeltaTime);
+	const float Progress = GetHoldRequiredSeconds() > 0.0f ? HoldElapsedSeconds / GetHoldRequiredSeconds() : 1.0f;
+	UpdateHoldButtonVisual(PressedButtonIndex, Progress, true);
+
+	if (HoldElapsedSeconds >= GetHoldRequiredSeconds())
+	{
+		CompleteCurrentPrompt();
+	}
+}
+
+void UCampusLoop1ExamWidget::UpdateDragInteraction()
+{
+	if (!bDragActive || !CanInteractWithButton(PressedButtonIndex))
+	{
+		return;
+	}
+
+	LastMousePosition = GetMousePositionInViewport();
+	const FVector2D MouseOffset = LastMousePosition - DragStartPosition;
+	const FVector2D TargetOffset = ActiveDragTargetOffset.IsNearlyZero() ? GetDragTargetOffset(PressedButtonIndex) : ActiveDragTargetOffset;
+	const float TargetDistance = FMath::Max(1.0f, TargetOffset.Size());
+	const FVector2D TargetDirection = TargetOffset / TargetDistance;
+	DragDistance = FMath::Max(0.0f, FVector2D::DotProduct(MouseOffset, TargetDirection));
+
+	if (ExamButtonRoots.IsValidIndex(PressedButtonIndex))
+	{
+		if (UOverlay* ButtonRoot = ExamButtonRoots[PressedButtonIndex])
+		{
+			const FVector2D VisualOffset = TargetDirection * FMath::Clamp(DragDistance, 0.0f, TargetDistance);
+			ButtonRoot->SetRenderTranslation(VisualOffset);
+		}
+	}
+
+	if (HasReachedDragTarget())
+	{
+		CompleteCurrentPrompt();
+	}
+}
+
+void UCampusLoop1ExamWidget::ResetInteractionState()
+{
+	bHoldActive = false;
+	bDragActive = false;
+	PressedButtonIndex = INDEX_NONE;
+	HoldElapsedSeconds = 0.0f;
+	DragDistance = 0.0f;
+	DragStartPosition = FVector2D::ZeroVector;
+	ActiveDragTargetOffset = FVector2D::ZeroVector;
+	LastMousePosition = FVector2D::ZeroVector;
+	ResetButtonVisuals();
+}
+
+void UCampusLoop1ExamWidget::ResetButtonVisuals()
+{
+	for (int32 Index = 0; Index < ExamButtonRoots.Num(); ++Index)
+	{
+		if (UOverlay* ButtonRoot = ExamButtonRoots[Index])
+		{
+			ButtonRoot->SetRenderScale(FVector2D(1.0f, 1.0f));
+			ButtonRoot->SetRenderTranslation(FVector2D::ZeroVector);
+		}
+
+		if (UBorder* ButtonVisual = ExamButtonVisuals.IsValidIndex(Index) ? ExamButtonVisuals[Index] : nullptr)
+		{
+			ButtonVisual->SetBrush(MakeFilledCircleBrush(GetExamButtonColor(Index)));
+		}
+
+		if (UBorder* HoldFill = ExamButtonHoldFills.IsValidIndex(Index) ? ExamButtonHoldFills[Index] : nullptr)
+		{
+			HoldFill->SetVisibility(ESlateVisibility::Hidden);
+			HoldFill->SetRenderScale(FVector2D::ZeroVector);
+		}
+	}
+}
+
+void UCampusLoop1ExamWidget::UpdateHoldButtonVisual(int32 ButtonIndex, float Progress, bool bShowHoldStyle)
+{
+	const FLinearColor ButtonColor = GetExamButtonColor(ButtonIndex);
+	if (UBorder* ButtonVisual = ExamButtonVisuals.IsValidIndex(ButtonIndex) ? ExamButtonVisuals[ButtonIndex] : nullptr)
+	{
+		ButtonVisual->SetBrush(bShowHoldStyle
+			? MakeRingCircleBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.98f), CampusLoop1RingThickness)
+			: MakeFilledCircleBrush(ButtonColor));
+	}
+
+	if (UBorder* HoldFill = ExamButtonHoldFills.IsValidIndex(ButtonIndex) ? ExamButtonHoldFills[ButtonIndex] : nullptr)
+	{
+		const float FillScale = FMath::Clamp(Progress, 0.0f, 1.0f);
+		HoldFill->SetBrush(MakeFilledCircleBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.86f)));
+		HoldFill->SetVisibility(bShowHoldStyle ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		HoldFill->SetRenderScale(FVector2D(FillScale, FillScale));
+	}
+}
+
+void UCampusLoop1ExamWidget::CreateDragCues()
+{
+	if (!CanvasRoot)
+	{
+		return;
+	}
+
+	DragPathLine = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DragPathLine"));
+	DragPathLine->SetPadding(FMargin(0.0f));
+	DragPathLine->SetBrush(MakeRoundedBoxBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.42f)));
+	DragPathLine->SetRenderTransformPivot(FVector2D(0.0f, 0.5f));
+	DragPathLine->SetVisibility(ESlateVisibility::Hidden);
+	if (UCanvasPanelSlot* PathSlot = CanvasRoot->AddChildToCanvas(DragPathLine))
+	{
+		PathSlot->SetAnchors(FAnchors(0.0f, 0.0f));
+		PathSlot->SetAlignment(FVector2D(0.0f, 0.5f));
+		PathSlot->SetPosition(FVector2D::ZeroVector);
+		PathSlot->SetSize(FVector2D(GetDragRequiredDistance(), CampusLoop1DragPathThickness));
+		PathSlot->SetZOrder(5);
+	}
+
+	DragTargetRoot = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("DragTargetRoot"));
+	DragTargetRoot->SetVisibility(ESlateVisibility::Hidden);
+
+	DragTargetRing = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DragTargetRing"));
+	DragTargetRing->SetPadding(FMargin(0.0f));
+	DragTargetRing->SetBrush(MakeRingCircleBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.92f), CampusLoop1RingThickness));
+
+	USizeBox* TargetRingSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DragTargetRingSize"));
+	TargetRingSize->SetWidthOverride(CampusLoop1DragTargetDiameter);
+	TargetRingSize->SetHeightOverride(CampusLoop1DragTargetDiameter);
+	TargetRingSize->AddChild(DragTargetRing);
+	if (UOverlaySlot* RingSlot = DragTargetRoot->AddChildToOverlay(TargetRingSize))
+	{
+		RingSlot->SetHorizontalAlignment(HAlign_Center);
+		RingSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	DragTargetDot = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DragTargetDot"));
+	DragTargetDot->SetPadding(FMargin(0.0f));
+	DragTargetDot->SetBrush(MakeFilledCircleBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.92f)));
+
+	USizeBox* TargetDotSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DragTargetDotSize"));
+	TargetDotSize->SetWidthOverride(CampusLoop1DragTargetDotDiameter);
+	TargetDotSize->SetHeightOverride(CampusLoop1DragTargetDotDiameter);
+	TargetDotSize->AddChild(DragTargetDot);
+	if (UOverlaySlot* DotSlot = DragTargetRoot->AddChildToOverlay(TargetDotSize))
+	{
+		DotSlot->SetHorizontalAlignment(HAlign_Center);
+		DotSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	if (UCanvasPanelSlot* TargetSlot = CanvasRoot->AddChildToCanvas(DragTargetRoot))
+	{
+		TargetSlot->SetAnchors(FAnchors(0.0f, 0.0f));
+		TargetSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		TargetSlot->SetPosition(FVector2D::ZeroVector);
+		TargetSlot->SetSize(FVector2D(CampusLoop1DragTargetDiameter, CampusLoop1DragTargetDiameter));
+		TargetSlot->SetZOrder(6);
+	}
+}
+
+void UCampusLoop1ExamWidget::UpdateDragCueVisibility()
+{
+	const bool bShowDragCue = bRunning
+		&& !bShowingOutcome
+		&& !bWaitingForNextPrompt
+		&& ActivePromptType == ECampusLoop1ExamPromptType::Drag
+		&& ((bPromptPreviewActive && PreviewButtonIndex != INDEX_NONE) || (!bPromptPreviewActive && ExpectedButton != INDEX_NONE));
+
+	const ESlateVisibility CueVisibility = bShowDragCue ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+	if (DragPathLine)
+	{
+		DragPathLine->SetVisibility(CueVisibility);
+	}
+	if (DragTargetRoot)
+	{
+		DragTargetRoot->SetVisibility(CueVisibility);
+	}
+
+	if (bShowDragCue)
+	{
+		UpdateDragCuePlacement();
+	}
+}
+
+void UCampusLoop1ExamWidget::UpdateDragCuePlacement()
+{
+	const int32 CueButtonIndex = bPromptPreviewActive ? PreviewButtonIndex : ExpectedButton;
+	if (CueButtonIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const FVector2D StartPosition = GetButtonCenterPosition(CueButtonIndex);
+	const FVector2D TargetOffset = GetDragTargetOffset(CueButtonIndex);
+	const FVector2D EndPosition = StartPosition + TargetOffset;
+	const float PathLength = TargetOffset.Size();
+	const float PathAngle = FMath::RadiansToDegrees(FMath::Atan2(TargetOffset.Y, TargetOffset.X));
+	const FLinearColor ButtonColor = GetExamButtonColor(CueButtonIndex);
+
+	if (DragPathLine)
+	{
+		DragPathLine->SetBrush(MakeRoundedBoxBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.46f)));
+		DragPathLine->SetRenderTransformAngle(PathAngle);
+		if (UCanvasPanelSlot* PathSlot = Cast<UCanvasPanelSlot>(DragPathLine->Slot))
+		{
+			PathSlot->SetPosition(StartPosition);
+			PathSlot->SetSize(FVector2D(PathLength, CampusLoop1DragPathThickness));
+		}
+	}
+
+	if (DragTargetRing)
+	{
+		DragTargetRing->SetBrush(MakeRingCircleBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.95f), CampusLoop1RingThickness));
+	}
+	if (DragTargetDot)
+	{
+		DragTargetDot->SetBrush(MakeFilledCircleBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.95f)));
+	}
+	if (DragTargetRoot)
+	{
+		if (UCanvasPanelSlot* TargetSlot = Cast<UCanvasPanelSlot>(DragTargetRoot->Slot))
+		{
+			TargetSlot->SetPosition(EndPosition);
+		}
+	}
+}
+
 void UCampusLoop1ExamWidget::RefreshButtonPlacements()
 {
 	if (!CanvasRoot)
@@ -515,6 +922,7 @@ void UCampusLoop1ExamWidget::RefreshButtonPlacements()
 				ButtonSlot->SetPosition(GetFallbackButtonPosition(ButtonIndex));
 			}
 		}
+		UpdateDragCuePlacement();
 		return;
 	}
 
@@ -554,6 +962,7 @@ void UCampusLoop1ExamWidget::RefreshButtonPlacements()
 			ButtonSlot->SetPosition(ScreenPosition);
 		}
 	}
+	UpdateDragCuePlacement();
 }
 
 UOverlay* UCampusLoop1ExamWidget::CreateExamButton(int32 ButtonIndex)
@@ -569,14 +978,43 @@ UOverlay* UCampusLoop1ExamWidget::CreateExamButton(int32 ButtonIndex)
 
 	UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
 	Button->SetStyle(FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"));
+
+	UOverlay* ButtonFace = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+
+	UBorder* HoldFill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	HoldFill->SetPadding(FMargin(0.0f));
+	HoldFill->SetBrush(MakeFilledCircleBrush(FLinearColor(ButtonColor.R, ButtonColor.G, ButtonColor.B, 0.86f)));
+	HoldFill->SetRenderScale(FVector2D::ZeroVector);
+	HoldFill->SetVisibility(ESlateVisibility::Hidden);
+
+	USizeBox* HoldFillSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	HoldFillSize->SetWidthOverride(CampusLoop1ButtonDiameter);
+	HoldFillSize->SetHeightOverride(CampusLoop1ButtonDiameter);
+	HoldFillSize->AddChild(HoldFill);
+	if (UOverlaySlot* HoldFillSlot = ButtonFace->AddChildToOverlay(HoldFillSize))
+	{
+		HoldFillSlot->SetHorizontalAlignment(HAlign_Center);
+		HoldFillSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
 	UBorder* ButtonVisual = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	ButtonVisual->SetPadding(FMargin(0.0f));
 	ButtonVisual->SetBrush(MakeFilledCircleBrush(ButtonColor));
 
+	USizeBox* ButtonVisualSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	ButtonVisualSize->SetWidthOverride(CampusLoop1ButtonDiameter);
+	ButtonVisualSize->SetHeightOverride(CampusLoop1ButtonDiameter);
+	ButtonVisualSize->AddChild(ButtonVisual);
+	if (UOverlaySlot* ButtonVisualSlot = ButtonFace->AddChildToOverlay(ButtonVisualSize))
+	{
+		ButtonVisualSlot->SetHorizontalAlignment(HAlign_Center);
+		ButtonVisualSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
 	USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 	ButtonSize->SetWidthOverride(CampusLoop1ButtonDiameter);
 	ButtonSize->SetHeightOverride(CampusLoop1ButtonDiameter);
-	ButtonSize->AddChild(ButtonVisual);
+	ButtonSize->AddChild(ButtonFace);
 	Button->AddChild(ButtonSize);
 
 	USizeBox* RingSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
@@ -602,36 +1040,45 @@ UOverlay* UCampusLoop1ExamWidget::CreateExamButton(int32 ButtonIndex)
 		ButtonSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		ButtonSlot->SetPosition(GetFallbackButtonPosition(ButtonIndex));
 		ButtonSlot->SetSize(FVector2D(CampusLoop1ButtonDiameter, CampusLoop1ButtonDiameter));
+		ButtonSlot->SetZOrder(10);
 	}
 
 	switch (ButtonIndex)
 	{
 	case 0:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonOneClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonOnePressed);
 		break;
 	case 1:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonTwoClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonTwoPressed);
 		break;
 	case 2:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonThreeClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonThreePressed);
 		break;
 	case 3:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonFourClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonFourPressed);
 		break;
 	case 4:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonFiveClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonFivePressed);
 		break;
 	case 5:
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSixClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSixPressed);
 		break;
 	default:
 		break;
 	}
+	Button->OnReleased.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonReleased);
 
 	Button->SetVisibility(ESlateVisibility::Hidden);
 	Button->SetIsEnabled(false);
 	ExamButtons.Add(Button);
 	ExamButtonVisuals.Add(ButtonVisual);
+	ExamButtonHoldFills.Add(HoldFill);
 	ExamButtonRings.Add(RingBorder);
 	return ButtonRoot;
 }
@@ -659,6 +1106,119 @@ float UCampusLoop1ExamWidget::GetPreviewStartScale() const
 	}
 
 	return 2.0f;
+}
+
+float UCampusLoop1ExamWidget::GetHoldRequiredSeconds() const
+{
+	if (const ACampusLoop1ExamTuningActor* TuningActor = FindLoop1ExamTuningActor(GetWorld()))
+	{
+		return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds);
+	}
+
+	return 0.75f;
+}
+
+float UCampusLoop1ExamWidget::GetDragRequiredDistance() const
+{
+	if (const ACampusLoop1ExamTuningActor* TuningActor = FindLoop1ExamTuningActor(GetWorld()))
+	{
+		return FMath::Max(10.0f, TuningActor->DragRequiredDistance);
+	}
+
+	return 120.0f;
+}
+
+FVector2D UCampusLoop1ExamWidget::GetButtonCenterPosition(int32 ButtonIndex) const
+{
+	if (const UCanvasPanelSlot* ButtonSlot = GetButtonSlot(ButtonIndex))
+	{
+		return ButtonSlot->GetPosition();
+	}
+
+	return GetFallbackButtonPosition(ButtonIndex);
+}
+
+FVector2D UCampusLoop1ExamWidget::GetDragTargetOffset(int32 ButtonIndex) const
+{
+	const FVector2D ButtonPosition = GetButtonCenterPosition(ButtonIndex);
+	const FVector2D ViewportCenter = GetSlateViewportSize() * 0.5f;
+	FVector2D Direction = ViewportCenter - ButtonPosition;
+	if (Direction.IsNearlyZero())
+	{
+		Direction = FVector2D(1.0f, 0.0f);
+	}
+	Direction.Normalize();
+
+	return Direction * GetDragRequiredDistance();
+}
+
+FVector2D UCampusLoop1ExamWidget::GetSlateViewportSize() const
+{
+	FVector2D ViewportSize(1920.0f, 1080.0f);
+	float ViewportScale = 1.0f;
+	if (GetWorld())
+	{
+		if (const UGameViewportClient* GameViewport = GetWorld()->GetGameViewport())
+		{
+			FVector2D ActualViewportSize;
+			GameViewport->GetViewportSize(ActualViewportSize);
+			if (ActualViewportSize.X > 0.0f && ActualViewportSize.Y > 0.0f)
+			{
+				ViewportSize = ActualViewportSize;
+			}
+		}
+	}
+
+	if (const UWorld* World = GetWorld())
+	{
+		ViewportScale = UWidgetLayoutLibrary::GetViewportScale(World);
+	}
+
+	return ViewportScale > 0.0f ? (ViewportSize / ViewportScale) : ViewportSize;
+}
+
+FVector2D UCampusLoop1ExamWidget::GetMousePositionInViewport() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		return UWidgetLayoutLibrary::GetMousePositionOnViewport(World);
+	}
+
+	return FVector2D::ZeroVector;
+}
+
+bool UCampusLoop1ExamWidget::CanInteractWithButton(int32 ButtonIndex) const
+{
+	return bRunning
+		&& !bShowingOutcome
+		&& !bWaitingForNextPrompt
+		&& !bPromptPreviewActive
+		&& ButtonIndex != INDEX_NONE
+		&& ButtonIndex == ExpectedButton;
+}
+
+bool UCampusLoop1ExamWidget::HasReachedDragTarget() const
+{
+	if (!bDragActive)
+	{
+		return false;
+	}
+
+	const FVector2D TargetOffset = ActiveDragTargetOffset.IsNearlyZero() ? GetDragTargetOffset(PressedButtonIndex) : ActiveDragTargetOffset;
+	const float TargetDistance = TargetOffset.Size();
+	if (TargetDistance <= 0.0f)
+	{
+		return false;
+	}
+
+	const FVector2D TargetDirection = TargetOffset / TargetDistance;
+	const FVector2D MouseOffset = LastMousePosition - DragStartPosition;
+	const float ForwardDistance = FVector2D::DotProduct(MouseOffset, TargetDirection);
+	const FVector2D LateralOffset = MouseOffset - TargetDirection * ForwardDistance;
+	const FVector2D TargetPosition = DragStartPosition + TargetOffset;
+
+	return FVector2D::Distance(LastMousePosition, TargetPosition) <= CampusLoop1DragTargetTolerance
+		|| (ForwardDistance >= TargetDistance && LateralOffset.Size() <= CampusLoop1DragTargetTolerance);
 }
 
 FVector2D UCampusLoop1ExamWidget::GetFallbackButtonPosition(int32 ButtonIndex) const
@@ -708,26 +1268,6 @@ FVector2D UCampusLoop1ExamWidget::GetFallbackButtonPosition(int32 ButtonIndex) c
 	NormalizedPosition.X = FMath::Clamp(NormalizedPosition.X, 0.0f, 1.0f);
 	NormalizedPosition.Y = FMath::Clamp(NormalizedPosition.Y, 0.0f, 1.0f);
 
-	FVector2D ViewportSize(1920.0f, 1080.0f);
-	float ViewportScale = 1.0f;
-	if (GetWorld())
-	{
-		if (const UGameViewportClient* GameViewport = GetWorld()->GetGameViewport())
-		{
-			FVector2D ActualViewportSize;
-			GameViewport->GetViewportSize(ActualViewportSize);
-			if (ActualViewportSize.X > 0.0f && ActualViewportSize.Y > 0.0f)
-			{
-				ViewportSize = ActualViewportSize;
-			}
-		}
-	}
-
-	if (const UWorld* World = GetWorld())
-	{
-		ViewportScale = UWidgetLayoutLibrary::GetViewportScale(World);
-	}
-
-	const FVector2D SlateViewportSize = ViewportScale > 0.0f ? (ViewportSize / ViewportScale) : ViewportSize;
+	const FVector2D SlateViewportSize = GetSlateViewportSize();
 	return FVector2D(NormalizedPosition.X * SlateViewportSize.X, NormalizedPosition.Y * SlateViewportSize.Y);
 }
