@@ -16,6 +16,8 @@ class ULightComponent;
 class UPointLightComponent;
 class USkyLightComponent;
 class USpotLightComponent;
+class USceneComponent;
+class UStaticMeshComponent;
 
 UCLASS()
 class GAMEPROJECT_API UCampusLoop1RuntimeSubsystem : public UWorldSubsystem
@@ -24,6 +26,12 @@ class GAMEPROJECT_API UCampusLoop1RuntimeSubsystem : public UWorldSubsystem
 
 public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Stealth")
+	float GetTeacherSuspicionRatio() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Stealth")
+	bool ShouldShowTeacherSuspicionUI() const;
 
 private:
 	struct FCampusCachedLightState
@@ -88,6 +96,9 @@ private:
 	void EnsureLoop2TeacherVision();
 	void DisableLoop2TeacherVision();
 	void UpdateLoop2TeacherSweep();
+	void UpdateLoop2TeacherSuspicion(float DeltaTime);
+	AActor* EnsureLoop2TeacherActor();
+	USceneComponent* EnsureLoop2TeacherVisionPivot();
 	void PlaceActorVisualBottomAtFloor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation, const FVector& TargetScale, float FloorZ) const;
 	void RefreshLoop2PlacedKeyAvailability();
 	bool PlayerHasLoop2Item(FName ItemId) const;
@@ -111,6 +122,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USpotLightComponent> LoopTeacherVisionBeam;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> LoopTeacherVisionCone;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> LoopTeacherVisionPivot;
 
 	UPROPERTY()
 	TObjectPtr<AActor> Loop2PlacedKeyActor;
@@ -160,6 +177,9 @@ private:
 	float TeacherCurrentSweepYaw = 0.0f;
 	float TeacherSweepDirection = 1.0f;
 	float TeacherVisionActivatedTime = 0.0f;
+	float TeacherSuspicion = 0.0f;
+	float TeacherResetQueuedTime = 0.0f;
+	bool bTeacherCurrentlySeesPlayer = false;
 	bool bTeacherResetQueued = false;
 
 	bool bStarted = false;

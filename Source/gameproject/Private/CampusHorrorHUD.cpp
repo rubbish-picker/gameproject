@@ -3,6 +3,7 @@
 #include "CampusHorrorPlayerCharacter.h"
 #include "CampusInventoryComponent.h"
 #include "CampusInteractionTraceComponent.h"
+#include "CampusLoop1RuntimeSubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
@@ -103,6 +104,7 @@ void ACampusHorrorHUD::DrawHUD()
 	}
 
 	DrawInventoryPrompt(PlayerCharacter);
+	DrawTeacherSuspicionMeter();
 
 	if (!ActiveNarrationText.IsEmpty())
 	{
@@ -178,6 +180,41 @@ void ACampusHorrorHUD::DrawInteractionPrompt(const FString& Text, const FVector2
 
 	DrawText(Text, ShadowColor, TextX + 2.0f, TextY + 2.0f, TextFont, TextScale);
 	DrawText(Text, TextColor, TextX, TextY, TextFont, TextScale);
+}
+
+void ACampusHorrorHUD::DrawTeacherSuspicionMeter()
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const UCampusLoop1RuntimeSubsystem* LoopRuntime = World ? World->GetSubsystem<UCampusLoop1RuntimeSubsystem>() : nullptr;
+	if (!LoopRuntime || !LoopRuntime->ShouldShowTeacherSuspicionUI())
+	{
+		return;
+	}
+
+	const float Ratio = LoopRuntime->GetTeacherSuspicionRatio();
+	const float PanelSize = 76.0f;
+	const float MarginX = 38.0f;
+	const float MarginY = 34.0f;
+	const float X = Canvas->ClipX - MarginX - PanelSize;
+	const float Y = MarginY;
+	const float Pulse = World ? (FMath::Sin(World->GetTimeSeconds() * 7.0f) + 1.0f) * 0.5f : 0.0f;
+
+	const FLinearColor ShadowColor(0.0f, 0.0f, 0.0f, 0.42f);
+	const FLinearColor PanelColor(0.025f, 0.018f, 0.02f, 0.58f);
+	const FLinearColor TrackColor(0.55f, 0.72f, 0.86f, 0.26f);
+	const FLinearColor FillColor = FLinearColor::LerpUsingHSV(FLinearColor(0.44f, 0.85f, 1.0f, 0.92f), FLinearColor(1.0f, 0.04f, 0.02f, 1.0f), Ratio);
+	FLinearColor EyeColor = FLinearColor::LerpUsingHSV(FLinearColor(0.72f, 0.9f, 1.0f, 0.84f), FLinearColor(1.0f, 0.18f, 0.08f, 1.0f), Ratio);
+	EyeColor.A = FMath::Lerp(0.72f, 1.0f, FMath::Max(Ratio, Pulse * Ratio));
+
+	DrawRect(ShadowColor, X + 4.0f, Y + 5.0f, PanelSize, PanelSize);
+	DrawRect(PanelColor, X, Y, PanelSize, PanelSize);
+	DrawRingProgress(X + PanelSize * 0.5f, Y + PanelSize * 0.5f, 32.0f, Ratio, TrackColor, FillColor);
+	DrawEyeIcon(X + 21.0f, Y + 22.0f, 34.0f / 32.0f, EyeColor);
 }
 
 void ACampusHorrorHUD::DrawInventoryPrompt(const ACampusHorrorPlayerCharacter* PlayerCharacter)
@@ -540,4 +577,49 @@ void ACampusHorrorHUD::DrawPaperIcon(float X, float Y, float Scale, const FLinea
 	DrawRect(LineColor, X + 10.0f * S, Y + 27.0f * S, 12.0f * S, 2.0f * S);
 	DrawRect(InkColor, X + 25.0f * S, Y + 25.0f * S, 3.0f * S, 3.0f * S);
 	DrawRect(InkColor, X + 14.0f * S, Y + 27.0f * S, 3.0f * S, 3.0f * S);
+}
+
+void ACampusHorrorHUD::DrawEyeIcon(float X, float Y, float Scale, const FLinearColor& Color)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const float S = Scale;
+	const FLinearColor ShadowColor(0.0f, 0.0f, 0.0f, 0.38f * Color.A);
+	const FLinearColor InnerColor(0.02f, 0.016f, 0.018f, 0.92f);
+	const FLinearColor GlintColor(1.0f, 0.92f, 0.74f, 0.82f * Color.A);
+
+	DrawRect(ShadowColor, X + 2.0f * S, Y + 13.0f * S, 28.0f * S, 9.0f * S);
+	DrawRect(Color, X + 1.0f * S, Y + 14.0f * S, 30.0f * S, 5.0f * S);
+	DrawRect(Color, X + 4.0f * S, Y + 11.0f * S, 24.0f * S, 11.0f * S);
+	DrawRect(Color, X + 8.0f * S, Y + 8.0f * S, 16.0f * S, 17.0f * S);
+	DrawRect(InnerColor, X + 7.0f * S, Y + 12.0f * S, 18.0f * S, 10.0f * S);
+	DrawRect(InnerColor, X + 10.0f * S, Y + 10.0f * S, 12.0f * S, 14.0f * S);
+	DrawRect(Color, X + 12.0f * S, Y + 11.0f * S, 8.0f * S, 13.0f * S);
+	DrawRect(InnerColor, X + 14.0f * S, Y + 13.0f * S, 4.0f * S, 9.0f * S);
+	DrawRect(GlintColor, X + 11.0f * S, Y + 12.0f * S, 4.0f * S, 4.0f * S);
+	DrawRect(InnerColor, X + 1.0f * S, Y + 9.0f * S, 5.0f * S, 5.0f * S);
+	DrawRect(InnerColor, X + 26.0f * S, Y + 20.0f * S, 5.0f * S, 5.0f * S);
+}
+
+void ACampusHorrorHUD::DrawRingProgress(float CenterX, float CenterY, float Radius, float Ratio, const FLinearColor& TrackColor, const FLinearColor& FillColor)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const int32 SegmentCount = 40;
+	const int32 FilledSegments = FMath::Clamp(FMath::CeilToInt(Ratio * SegmentCount), 0, SegmentCount);
+	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		const float Angle = -UE_HALF_PI + (static_cast<float>(SegmentIndex) / static_cast<float>(SegmentCount)) * UE_TWO_PI;
+		const float SegmentX = CenterX + FMath::Cos(Angle) * Radius;
+		const float SegmentY = CenterY + FMath::Sin(Angle) * Radius;
+		const FLinearColor SegmentColor = SegmentIndex < FilledSegments ? FillColor : TrackColor;
+		const float SegmentSize = SegmentIndex < FilledSegments ? 5.0f : 3.0f;
+		DrawRect(SegmentColor, SegmentX - SegmentSize * 0.5f, SegmentY - SegmentSize * 0.5f, SegmentSize, SegmentSize);
+	}
 }

@@ -1,6 +1,7 @@
 #include "CampusVisionDetectorComponent.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -15,6 +16,7 @@ UCampusVisionDetectorComponent::UCampusVisionDetectorComponent()
 	, bRequireLineOfSight(true)
 	, TraceChannel(ECC_Visibility)
 	, bUseTargetEyePointOnly(false)
+	, VisionOriginComponent(nullptr)
 	, CrouchedEyePointLowerAmount(18.0f)
 	, CrouchedBodySampleHeightAlpha(0.22f)
 	, bAutoStart(true)
@@ -106,14 +108,29 @@ void UCampusVisionDetectorComponent::EvaluatePlayerPawn()
 
 FVector UCampusVisionDetectorComponent::GetEyeLocation() const
 {
+	if (VisionOriginComponent)
+	{
+		return VisionOriginComponent->GetComponentLocation();
+	}
+
 	const AActor* Owner = GetOwner();
 	return Owner ? Owner->GetActorLocation() + FVector(0.0f, 0.0f, EyeHeightOffset) : FVector::ZeroVector;
 }
 
+FVector UCampusVisionDetectorComponent::GetVisionForwardVector() const
+{
+	if (VisionOriginComponent)
+	{
+		return VisionOriginComponent->GetForwardVector().GetSafeNormal();
+	}
+
+	const AActor* Owner = GetOwner();
+	return Owner ? Owner->GetActorForwardVector().GetSafeNormal() : FVector::ZeroVector;
+}
+
 bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const
 {
-	const AActor* Owner = GetOwner();
-	if (!Owner)
+	if (!GetOwner())
 	{
 		return false;
 	}
@@ -124,7 +141,7 @@ bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeL
 		return false;
 	}
 
-	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal();
+	const FVector Forward = GetVisionForwardVector();
 	const FVector DirectionToTarget = ToTarget.GetSafeNormal();
 	if (Forward.IsNearlyZero() || DirectionToTarget.IsNearlyZero())
 	{

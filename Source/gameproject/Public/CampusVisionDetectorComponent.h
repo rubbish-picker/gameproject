@@ -8,6 +8,8 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCampusTargetSpottedSignature, AActor*, TargetActor);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCampusTargetLostSignature, AActor*, TargetActor);
 
+class USceneComponent;
+
 UCLASS(ClassGroup = (CampusHorror), meta = (BlueprintSpawnableComponent))
 class GAMEPROJECT_API UCampusVisionDetectorComponent : public UActorComponent
 {
@@ -39,6 +41,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
 	bool bUseTargetEyePointOnly;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
+	TObjectPtr<USceneComponent> VisionOriginComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision", meta = (ClampMin = "0.0"))
 	float CrouchedEyePointLowerAmount;
@@ -74,6 +79,7 @@ protected:
 private:
 	void EvaluatePlayerPawn();
 	FVector GetEyeLocation() const;
+	FVector GetVisionForwardVector() const;
 	bool IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const;
 	bool HasLineOfSightToPoint(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor) const;
 	void BuildTargetSamplePoints(AActor* TargetActor, TArray<FVector>& OutSamplePoints) const;

@@ -57,6 +57,8 @@ Desktop.ini
 !/Content/VOL19_Office/Materials/
 !/Content/VOL19_Office/Materials/**
 /Content/Characters/*
+!/Content/Characters/Teacher/
+!/Content/Characters/Teacher/**
 !/Content/Characters/Mannequins/
 /Content/Characters/Mannequins/*
 !/Content/Characters/Mannequins/Materials/

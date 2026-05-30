@@ -83,6 +83,7 @@ private:
 	void DrawCenteredText(const FString& Text, float Y, const FLinearColor& Color);
 	void DrawInteractionPrompt(const FString& Text, const FVector2D& Center);
 	void DrawInventoryPrompt(const ACampusHorrorPlayerCharacter* PlayerCharacter);
+	void DrawTeacherSuspicionMeter();
 	UTexture* GetClassroomKeyIconTexture() const;
 	void EnsureClassroomKeyPreview();
 	void CaptureClassroomKeyIconFromMesh(UStaticMesh* StaticMesh, const TArray<UMaterialInterface*>& Materials, const FBoxSphereBounds& SourceBounds);
@@ -91,6 +92,8 @@ private:
 	void DrawInventoryPaperIcon(float X, float Y, float Size, const FLinearColor& Color);
 	void DrawKeyIcon(float X, float Y, float Scale, const FLinearColor& Color);
 	void DrawPaperIcon(float X, float Y, float Scale, const FLinearColor& Color);
+	void DrawEyeIcon(float X, float Y, float Scale, const FLinearColor& Color);
+	void DrawRingProgress(float CenterX, float CenterY, float Radius, float Ratio, const FLinearColor& TrackColor, const FLinearColor& FillColor);
 
 	FText ActiveNarrationText;
 	FLinearColor ActiveNarrationColor;
