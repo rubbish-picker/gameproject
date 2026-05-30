@@ -53,6 +53,7 @@ Desktop.ini
 !/Content/Classroom/Material/**
 /Content/JapaneseSchool/
 /Content/VOL19_Office/*
+/Content/Suburbs/VOL19_Office/*
 !/Content/VOL19_Office/Materials/
 !/Content/VOL19_Office/Materials/**
 /Content/Characters/*
@@ -134,6 +135,10 @@ Content/**/*.webp
 # Vendor docs and web shortcuts accidentally copied into Content
 Content/**/*.url
 Content/**/*.txt
+
+# FBX import workspace and generated assets are shared outside Git.
+/FBX/
+/Content/FBX/
 
 # Plugin generated files
 Plugins/*/Binaries/
