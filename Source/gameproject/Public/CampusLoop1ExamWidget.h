@@ -44,6 +44,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Loop1")
 	void StopExam();
 
+	void SetRetryMode(bool bInRetryMode);
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -234,6 +236,7 @@ private:
 	bool bHoldActive = false;
 	bool bDragActive = false;
 	bool bExamArmed = false;
+	bool bRetryMode = false;
 	FTimerHandle OutcomeTimerHandle;
 	FTimerHandle PromptTimerHandle;
 	FTimerHandle PromptPreviewTimerHandle;

@@ -122,6 +122,8 @@ static bool CampusShouldUseLoop2TeacherSideScreenshot()
 
 constexpr int32 CampusLoop1StepCount = 10;
 constexpr float CampusLoop1TimeLimitSeconds = 20.0f;
+constexpr float CampusLoop1ExamEyeCloseSeconds = 1.0f;
+constexpr float CampusLoop1ExamEyeOpenSeconds = 1.0f;
 const TCHAR* CampusLoop1SpawnMarkerName = TEXT("Loop1SpawnHelper");
 const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookHelper");
 const TCHAR* CampusLoop1ExamEntryMarkerName = TEXT("Loop1ExamEntryHelper");
@@ -741,6 +743,7 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 	ActiveWidget->OnExamCompleted.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleExamCompleted);
 	ActiveWidget->OnExamFailed.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleExamFailed);
 	ActiveWidget->AddToViewport(80);
+	ActiveWidget->SetRetryMode(bLoop1ExamRetryPending);
 	ActiveWidget->StartExam(CampusLoop1StepCount, CampusLoop1TimeLimitSeconds);
 
 	FInputModeUIOnly InputMode;
@@ -753,6 +756,7 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 
 void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 {
+	bLoop1ExamRetryPending = false;
 	DisableLoop1ExamEntryInteraction();
 
 	if (ActiveWidget)
@@ -761,6 +765,27 @@ void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 		ActiveWidget = nullptr;
 	}
 
+	if (UWorld* World = GetWorld())
+	{
+		if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			PlayerController->SetIgnoreMoveInput(true);
+			PlayerController->SetIgnoreLookInput(true);
+			PlayerController->bShowMouseCursor = false;
+
+			if (APlayerCameraManager* CameraManager = PlayerController->PlayerCameraManager)
+			{
+				CameraManager->StartCameraFade(0.0f, 1.0f, CampusLoop1ExamEyeCloseSeconds, FLinearColor::Black, false, true);
+			}
+		}
+
+		World->GetTimerManager().ClearTimer(Loop1ExamTransitionTimerHandle);
+		World->GetTimerManager().SetTimer(Loop1ExamTransitionTimerHandle, this, &UCampusLoop1RuntimeSubsystem::CompleteLoop1ExamTransition, CampusLoop1ExamEyeCloseSeconds, false);
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::CompleteLoop1ExamTransition()
+{
 	if (UWorld* World = GetWorld())
 	{
 		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
@@ -790,11 +815,20 @@ void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 		}
 
 		RestoreGameInput();
+
+		if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			if (APlayerCameraManager* CameraManager = PlayerController->PlayerCameraManager)
+			{
+				CameraManager->StartCameraFade(1.0f, 0.0f, CampusLoop1ExamEyeOpenSeconds, FLinearColor::Black, false, false);
+			}
+		}
 	}
 }
 
 void UCampusLoop1RuntimeSubsystem::HandleExamFailed()
 {
+	bLoop1ExamRetryPending = true;
 	if (ActiveWidget)
 	{
 		ActiveWidget->RemoveFromParent();
@@ -1040,7 +1074,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop1ExamEntryInteraction()
 	{
 		Loop1ExamEntryInteractable->OnInteracted.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted);
 		Loop1ExamEntryInteractable->OnInteracted.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted);
-		Loop1ExamEntryInteractable->InteractionText = NSLOCTEXT("CampusHorror", "Loop1ExamEntryInteractionText", "Start exam");
+		Loop1ExamEntryInteractable->InteractionText = NSLOCTEXT("CampusHorror", "Loop1ExamEntryInteractionText", "开始考试");
 		Loop1ExamEntryInteractable->bCanInteract = ActiveWidget == nullptr;
 		Loop1ExamEntryInteractable->bRestrictToLoopState = true;
 		Loop1ExamEntryInteractable->RequiredLoopState = ECampusLoopState::Loop1_Normal;
@@ -2116,8 +2150,8 @@ void UCampusLoop1RuntimeSubsystem::RestoreGameInput() const
 
 	PlayerController->SetInputMode(FInputModeGameOnly());
 	PlayerController->bShowMouseCursor = false;
-	PlayerController->SetIgnoreMoveInput(false);
-	PlayerController->SetIgnoreLookInput(false);
+	PlayerController->ResetIgnoreMoveInput();
+	PlayerController->ResetIgnoreLookInput();
 	RestorePlayerCameraView();
 
 	if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
