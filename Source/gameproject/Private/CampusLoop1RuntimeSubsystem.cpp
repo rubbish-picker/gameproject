@@ -124,7 +124,7 @@ const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookHelper");
 const TCHAR* CampusLoop2SpawnMarkerName = TEXT("Loop2SpawnHelper");
 const TCHAR* CampusLoop2DeskLookMarkerName = TEXT("Loop2LookHelper");
 const TCHAR* CampusLoop1OverheadCameraName = TEXT("Loop1OverheadCamera");
-const TCHAR* CampusLoop1ExamTuningActorName = TEXT("Loop1ExamTuning");
+const TCHAR* CampusLoop1RuntimeExamTuningActorName = TEXT("Loop1ExamTuning");
 const FVector CampusLoop1StartLocation(290.0f, 160.0f, 92.0f);
 const FVector CampusLoop1DeskFocus(350.0f, 160.0f, 115.0f);
 const FVector CampusLoop1SeatedLocation(290.0f, 160.0f, 92.0f);
@@ -347,7 +347,7 @@ static void ApplyLoop1ExamTuningOverrides(UWorld* World)
 	ACampusLoop1ExamTuningActor* TuningActor = nullptr;
 	for (AActor* Actor : AllActors)
 	{
-		if (Actor && Actor->GetName() == CampusLoop1ExamTuningActorName)
+		if (Actor && Actor->GetName() == CampusLoop1RuntimeExamTuningActorName)
 		{
 			TuningActor = Cast<ACampusLoop1ExamTuningActor>(Actor);
 			break;
