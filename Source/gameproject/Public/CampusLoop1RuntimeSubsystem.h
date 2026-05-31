@@ -299,6 +299,7 @@ private:
 	bool bLoop2BreakSoundPlayed = false;
 	bool bLoop2BgmLayer2Active = false;
 	float Loop2BgmLayer2CurrentVolume = 0.0f;
+	float LastLoop2BgmLayer2SustainTime = -1000.0f;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;

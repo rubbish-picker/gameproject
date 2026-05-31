@@ -170,6 +170,7 @@ constexpr float CampusLoop2BgmLayer2Volume = 0.20f;
 constexpr float CampusLoop2BgmLayer2KeepAliveVolume = 0.001f;
 constexpr float CampusLoop2BgmLayer2FadeUpSpeed = 3.8f;
 constexpr float CampusLoop2BgmLayer2FadeDownSpeed = 5.5f;
+constexpr float CampusLoop2BgmLayer2SustainSeconds = 5.0f;
 constexpr float CampusLoop2BgmLayerFadeSeconds = 0.35f;
 constexpr float CampusLoop2EarringBaseVolume = 2.0f;
 constexpr float CampusLoop2EarringNearFullExtraVolume = 2.35f;
@@ -1241,6 +1242,16 @@ void UCampusLoop1RuntimeSubsystem::ResetLoop2StealthPickupState()
 	}
 	if (Loop2CabinetDoorActor)
 	{
+		TArray<USceneComponent*> DoorSceneComponents;
+		Loop2CabinetDoorActor->GetComponents<USceneComponent>(DoorSceneComponents);
+		for (USceneComponent* SceneComponent : DoorSceneComponents)
+		{
+			if (SceneComponent)
+			{
+				SceneComponent->SetMobility(EComponentMobility::Movable);
+			}
+		}
+
 		Loop2CabinetDoorComponent = Loop2CabinetDoorActor->FindComponentByClass<UCampusDoorComponent>();
 		if (Loop2CabinetDoorComponent)
 		{
@@ -1980,11 +1991,15 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 	}
 	bLoop2BgmLayer2Active = false;
 	Loop2BgmLayer2CurrentVolume = 0.0f;
+	LastLoop2BgmLayer2SustainTime = -1000.0f;
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
 {
-	const bool bShouldPlayLayer2 = bTeacherCurrentlySeesPlayer && !bTeacherResetQueued;
+	const UWorld* World = GetWorld();
+	const float CurrentTime = World ? World->TimeSeconds : 0.0f;
+	const bool bInSustainTime = CurrentTime - LastLoop2BgmLayer2SustainTime < CampusLoop2BgmLayer2SustainSeconds;
+	const bool bShouldPlayLayer2 = bTeacherCurrentlySeesPlayer || TeacherSuspicion > CampusLoop2TeacherSuspicionFadeOutThreshold || bInSustainTime;
 	bLoop2BgmLayer2Active = bShouldPlayLayer2;
 	if (!Loop2BgmLayer2AudioComponent)
 	{
@@ -1996,7 +2011,6 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
 		Loop2BgmLayer2AudioComponent->Play();
 	}
 
-	const UWorld* World = GetWorld();
 	const float DeltaTime = FMath::Clamp(World ? World->GetDeltaSeconds() : 0.02f, 0.0f, 0.1f);
 	const float Intensity = FMath::Clamp(TeacherSuspicion, 0.0f, 1.0f);
 	const float TargetVolume = bLoop2BgmLayer2Active ? CampusLoop2BgmLayer2Volume * FMath::Lerp(0.35f, 1.0f, Intensity) : 0.0f;
@@ -2951,6 +2965,10 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 
 	const float ChangeRate = bTeacherCurrentlySeesPlayer ? CampusLoop2TeacherSuspicionGainPerSecond : -CampusLoop2TeacherSuspicionLossPerSecond;
 	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
+	if (bTeacherCurrentlySeesPlayer && TeacherSuspicion > CampusLoop2TeacherSuspicionFadeOutThreshold)
+	{
+		LastLoop2BgmLayer2SustainTime = CurrentTime;
+	}
 	UpdateLoop2EarringSound();
 	UpdateLoop2BgmLayer2();
 	if (TeacherSuspicion < 1.0f)
