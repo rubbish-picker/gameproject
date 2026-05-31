@@ -1,6 +1,7 @@
 #include "CampusLoop1RuntimeSubsystem.h"
 
 #include "CampusLoop1ExamWidget.h"
+#include "CampusLoop1ExamTuningActor.h"
 #include "CampusChaserCharacter.h"
 #include "CampusDoorComponent.h"
 #include "CampusHorrorPlayerCharacter.h"
@@ -116,13 +117,14 @@ static bool CampusShouldUseLoop2TeacherSideScreenshot()
 	return CampusCommandLineFlagEnabled(TEXT("CampusDebugLoop2TeacherSideScreenshot"));
 }
 
-constexpr int32 CampusLoop1StepCount = 6;
+constexpr int32 CampusLoop1StepCount = 10;
 constexpr float CampusLoop1TimeLimitSeconds = 40.0f;
 const TCHAR* CampusLoop1SpawnMarkerName = TEXT("Loop1SpawnHelper");
 const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookHelper");
 const TCHAR* CampusLoop2SpawnMarkerName = TEXT("Loop2SpawnHelper");
 const TCHAR* CampusLoop2DeskLookMarkerName = TEXT("Loop2LookHelper");
 const TCHAR* CampusLoop1OverheadCameraName = TEXT("Loop1OverheadCamera");
+const TCHAR* CampusLoop1ExamTuningActorName = TEXT("Loop1ExamTuning");
 const FVector CampusLoop1StartLocation(290.0f, 160.0f, 92.0f);
 const FVector CampusLoop1DeskFocus(350.0f, 160.0f, 115.0f);
 const FVector CampusLoop1SeatedLocation(290.0f, 160.0f, 92.0f);
@@ -432,6 +434,80 @@ static FRotator CampusRuntimeLookAtView(const FVector& From, const FVector& To)
 	return (To - From).Rotation();
 }
 
+static void ApplyLoop1ExamTuningOverrides(UWorld* World)
+{
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	ACampusLoop1ExamTuningActor* TuningActor = nullptr;
+	for (AActor* Actor : AllActors)
+	{
+		if (Actor && Actor->GetName() == CampusLoop1ExamTuningActorName)
+		{
+			TuningActor = Cast<ACampusLoop1ExamTuningActor>(Actor);
+			break;
+		}
+	}
+
+	if (!TuningActor)
+	{
+		return;
+	}
+
+	TuningActor->PreviewLeadSeconds = 1.0f;
+	TuningActor->PreviewStartScale = 2.0f;
+	TuningActor->HoldRequiredSeconds = 0.75f;
+	TuningActor->DragRequiredDistance = 150.0f;
+
+	TuningActor->HoldRequiredSeconds1 = 0.75f;
+	TuningActor->HoldRequiredSeconds2 = 0.75f;
+	TuningActor->HoldRequiredSeconds3 = 0.75f;
+	TuningActor->HoldRequiredSeconds4 = 0.75f;
+	TuningActor->HoldRequiredSeconds5 = 0.75f;
+	TuningActor->HoldRequiredSeconds6 = 0.75f;
+	TuningActor->HoldRequiredSeconds7 = 0.75f;
+	TuningActor->HoldRequiredSeconds8 = 0.75f;
+	TuningActor->HoldRequiredSeconds9 = 0.75f;
+	TuningActor->HoldRequiredSeconds10 = 0.75f;
+
+	TuningActor->ButtonInteractionType1 = ECampusLoop1ConfiguredInteractionType::Click;
+	TuningActor->ButtonInteractionType2 = ECampusLoop1ConfiguredInteractionType::Click;
+	TuningActor->ButtonInteractionType3 = ECampusLoop1ConfiguredInteractionType::Click;
+	TuningActor->ButtonInteractionType4 = ECampusLoop1ConfiguredInteractionType::Drag;
+	TuningActor->ButtonInteractionType5 = ECampusLoop1ConfiguredInteractionType::Drag;
+	TuningActor->ButtonInteractionType6 = ECampusLoop1ConfiguredInteractionType::Hold;
+	TuningActor->ButtonInteractionType7 = ECampusLoop1ConfiguredInteractionType::Click;
+	TuningActor->ButtonInteractionType8 = ECampusLoop1ConfiguredInteractionType::Click;
+	TuningActor->ButtonInteractionType9 = ECampusLoop1ConfiguredInteractionType::Hold;
+	TuningActor->ButtonInteractionType10 = ECampusLoop1ConfiguredInteractionType::Drag;
+
+	TuningActor->ButtonPosition1 = FVector2D(0.30f, 0.30f);
+	TuningActor->ButtonPosition2 = FVector2D(0.70f, 0.30f);
+	TuningActor->ButtonPosition3 = FVector2D(0.50f, 0.70f);
+	TuningActor->ButtonPosition4 = FVector2D(0.30f, 0.30f);
+	TuningActor->ButtonPosition5 = FVector2D(0.70f, 0.30f);
+	TuningActor->ButtonPosition6 = FVector2D(0.50f, 0.70f);
+	TuningActor->ButtonPosition7 = FVector2D(0.30f, 0.30f);
+	TuningActor->ButtonPosition8 = FVector2D(0.70f, 0.30f);
+	TuningActor->ButtonPosition9 = FVector2D(0.50f, 0.60f);
+	TuningActor->ButtonPosition10 = FVector2D(0.30f, 0.80f);
+
+	TuningActor->DragTargetPosition1 = FVector2D(0.45f, 0.18f);
+	TuningActor->DragTargetPosition2 = FVector2D(0.42f, 0.18f);
+	TuningActor->DragTargetPosition3 = FVector2D(0.69f, 0.18f);
+	TuningActor->DragTargetPosition4 = FVector2D(0.30f, 0.50f);
+	TuningActor->DragTargetPosition5 = FVector2D(0.70f, 0.50f);
+	TuningActor->DragTargetPosition6 = FVector2D(0.42f, 0.68f);
+	TuningActor->DragTargetPosition7 = FVector2D(0.96f, 0.18f);
+	TuningActor->DragTargetPosition8 = FVector2D(0.96f, 0.68f);
+	TuningActor->DragTargetPosition9 = FVector2D(0.28f, 0.93f);
+	TuningActor->DragTargetPosition10 = FVector2D(0.70f, 0.80f);
+}
+
 static FVector CampusLoop2TeacherRootLocationFromFootPoint(const FVector& FootPoint)
 {
 	return FVector(FootPoint.X, FootPoint.Y, FootPoint.Z + CampusLoop2TeacherCapsuleHalfHeight);
@@ -659,6 +735,8 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 	{
 		return;
 	}
+
+	ApplyLoop1ExamTuningOverrides(World);
 
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	if (Pawn)
