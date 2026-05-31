@@ -127,8 +127,10 @@ private:
 	void StopLoop2EarringSound();
 	void FadeOutLoop2EarringSound(float FadeOutDuration);
 	void StartLoop2Bgm();
+	void StartLoop2HallwayBgm();
 	void StopLoop2Bgm();
 	void UpdateLoop2BgmLayer2();
+	void UpdateLoop2BgmLayer3();
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
@@ -245,6 +247,9 @@ private:
 	TObjectPtr<USoundBase> Loop2BgmLayer2Sound;
 
 	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2BgmLayer3Sound;
+
+	UPROPERTY()
 	TObjectPtr<UAudioComponent> Loop2EarringAudioComponent;
 
 	UPROPERTY()
@@ -252,6 +257,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> Loop2BgmLayer2AudioComponent;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Loop2BgmLayer3AudioComponent;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;
@@ -298,7 +306,9 @@ private:
 	bool bTeacherResetQueued = false;
 	bool bLoop2BreakSoundPlayed = false;
 	bool bLoop2BgmLayer2Active = false;
+	bool bLoop2BgmLayer3Active = false;
 	float Loop2BgmLayer2CurrentVolume = 0.0f;
+	float Loop2BgmLayer3CurrentVolume = 0.0f;
 	float Loop2BgmLoopStartTime = 0.0f;
 	float Loop2BgmLoopDuration = 0.0f;
 	bool bLoop2TeacherVisionActive = false;
