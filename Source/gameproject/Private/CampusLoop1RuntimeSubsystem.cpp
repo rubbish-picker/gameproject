@@ -36,8 +36,11 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 
@@ -154,24 +157,21 @@ const TCHAR* CampusLoop2TeacherActorName = TEXT("Loop2TeacherActor");
 const TCHAR* CampusLoop2TeacherMeshPath = TEXT("/Game/Characters/Teacher/SK_Teacher.SK_Teacher");
 const TCHAR* CampusLoop2TeacherLookAroundAnimPath = TEXT("/Game/Characters/Teacher/A_Teacher_Look_Around.A_Teacher_Look_Around");
 const FVector CampusLoop2TeacherLocation(835.0f, 115.0f, 2.0f);
-const FRotator CampusLoop2TeacherRotation(0.0f, 180.0f, 0.0f);
 const FVector CampusLoop2TeacherScale(1.0f, 1.0f, 1.0f);
 const FRotator CampusLoop2TeacherMeshRelativeRotation(0.0f, 0.0f, 0.0f);
-const FRotator CampusLoop2TeacherVisionBaseRelativeRotation(0.0f, 0.0f, 0.0f);
 const FRotator CampusLoop2TeacherVisionBeamRelativeRotation(0.0f, 0.0f, 0.0f);
 constexpr float CampusLoop2TeacherFaceVisionForwardOffset = 0.0f;
-const FVector CampusLoop2TeacherPatrolFrontLocation(805.0f, 115.0f, 2.0f);
-constexpr float CampusLoop2TeacherDetectionDistance = 1150.0f;
-constexpr float CampusLoop2TeacherHorizontalAngle = 70.0f;
+constexpr float CampusLoop2TeacherDetectionDistance = 1800.0f;
+constexpr float CampusLoop2TeacherHorizontalAngle = 55.0f;
 constexpr float CampusLoop2TeacherVerticalAngle = 52.0f;
 constexpr float CampusLoop2TeacherEyeHeightOffset = 152.0f;
 constexpr float CampusLoop2TeacherDetectionInterval = 0.08f;
 constexpr float CampusLoop2TeacherCapsuleRadius = 28.0f;
 constexpr float CampusLoop2TeacherCapsuleHalfHeight = 88.0f;
-constexpr float CampusLoop2TeacherPatrolSpeed = 34.0f;
-constexpr float CampusLoop2TeacherPatrolAcceptanceRadius = 10.0f;
 constexpr float CampusLoop2TeacherMaxPatrolDeltaTime = 0.05f;
-constexpr float CampusLoop2TeacherTurnSpeedDegreesPerSecond = 45.0f;
+constexpr float CampusLoop2TeacherTurnSpeedDegreesPerSecond = 15.0f;
+constexpr float CampusLoop2TeacherSweepHalfAngleDegrees = 45.0f;
+constexpr float CampusLoop2TeacherSweepAngleToleranceDegrees = 0.5f;
 constexpr float CampusLoop2TeacherLookAroundPlayRate = 0.55f;
 constexpr float CampusLoop2TeacherDiagnosticsInterval = 0.25f;
 constexpr float CampusLoop2TeacherDebugScreenshotDelay = 1.25f;
@@ -185,8 +185,241 @@ constexpr float CampusLoop2TeacherResetDelaySeconds = 0.6f;
 constexpr float CampusLoop2TeacherSuspicionGainPerSecond = 0.46f;
 constexpr float CampusLoop2TeacherSuspicionLossPerSecond = 0.32f;
 constexpr float CampusLoop2TeacherSuspicionFadeOutThreshold = 0.015f;
+constexpr float CampusLoop2TeacherVisionConeOpacity = 0.025f;
+constexpr int32 CampusLoop2TeacherVisionConeSegments = 28;
+const FLinearColor CampusLoop2TeacherVisionConeColor(0.95f, 0.18f, 0.08f, CampusLoop2TeacherVisionConeOpacity);
+constexpr float CampusLoop2TeacherVisionFloorOpacity = 0.115f;
+constexpr int32 CampusLoop2TeacherVisionFloorSegments = 36;
+constexpr float CampusLoop2TeacherVisionFloorHeightOffset = 3.0f;
+const FLinearColor CampusLoop2TeacherVisionFloorColor(1.0f, 0.025f, 0.02f, CampusLoop2TeacherVisionFloorOpacity);
+const TCHAR* CampusLoop2TeacherVisionConeMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent");
 const FLinearColor CampusLoop3LightColor(0.72f, 0.78f, 0.92f, 1.0f);
 constexpr float CampusLoop3LightIntensityMultiplier = 0.92f;
+
+static FRotator CampusLoop2TeacherInitialRotation()
+{
+	return FRotator(0.0f, 90.0f, 0.0f);
+}
+
+static FQuat CampusLoop2TeacherVisionRelativeRotation()
+{
+	const FQuat YawCorrection = FQuat(FVector::UpVector, FMath::DegreesToRadians(-90.0f));
+	const FVector CorrectedRight = YawCorrection.RotateVector(FVector::RightVector);
+	const FQuat PitchCorrection = FQuat(CorrectedRight, FMath::DegreesToRadians(-90.0f));
+	return (PitchCorrection * YawCorrection).GetNormalized();
+}
+
+static FRotator CampusLoop2TeacherVisionBaseRelativeRotation()
+{
+	return CampusLoop2TeacherVisionRelativeRotation().Rotator();
+}
+
+static void CampusBuildLoop2TeacherVisionConeMesh(UProceduralMeshComponent* ConeComponent)
+{
+	if (!ConeComponent)
+	{
+		return;
+	}
+
+	const float ConeLength = CampusLoop2TeacherDetectionDistance;
+	const float HalfWidth = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherHorizontalAngle * 0.5f)) * ConeLength;
+	const float HalfHeight = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherVerticalAngle * 0.5f)) * ConeLength;
+	const int32 SegmentCount = FMath::Max(8, CampusLoop2TeacherVisionConeSegments);
+
+	TArray<FVector> Vertices;
+	Vertices.Reserve(SegmentCount + 1);
+	Vertices.Add(FVector::ZeroVector);
+	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		const float AngleRadians = (static_cast<float>(SegmentIndex) / static_cast<float>(SegmentCount)) * 2.0f * PI;
+		Vertices.Add(FVector(ConeLength, FMath::Cos(AngleRadians) * HalfWidth, FMath::Sin(AngleRadians) * HalfHeight));
+	}
+
+	TArray<int32> Triangles;
+	Triangles.Reserve(SegmentCount * 6);
+	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		const int32 CurrentVertex = SegmentIndex + 1;
+		const int32 NextVertex = ((SegmentIndex + 1) % SegmentCount) + 1;
+		Triangles.Add(0);
+		Triangles.Add(CurrentVertex);
+		Triangles.Add(NextVertex);
+		Triangles.Add(NextVertex);
+		Triangles.Add(CurrentVertex);
+		Triangles.Add(0);
+	}
+
+	TArray<FVector> Normals;
+	Normals.Init(FVector::ZeroVector, Vertices.Num());
+	TArray<FVector2D> UVs;
+	UVs.Init(FVector2D::ZeroVector, Vertices.Num());
+	TArray<FLinearColor> VertexColors;
+	VertexColors.Init(CampusLoop2TeacherVisionConeColor, Vertices.Num());
+	TArray<FProcMeshTangent> Tangents;
+	Tangents.Init(FProcMeshTangent(), Vertices.Num());
+
+	ConeComponent->ClearAllMeshSections();
+	ConeComponent->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, VertexColors, Tangents, false);
+}
+
+static void CampusBuildLoop2TeacherVisionFloorMesh(UProceduralMeshComponent* FloorComponent, AActor* TeacherActor, USceneComponent* VisionPivot)
+{
+	if (!FloorComponent || !TeacherActor)
+	{
+		return;
+	}
+
+	const FTransform VisionTransform = VisionPivot ? VisionPivot->GetComponentTransform() : TeacherActor->GetActorTransform();
+	const FVector OriginSource = VisionTransform.GetLocation();
+	const float FloorZ = TeacherActor->GetActorLocation().Z - CampusLoop2TeacherCapsuleHalfHeight + CampusLoop2TeacherVisionFloorHeightOffset;
+	const FVector OriginWorld(OriginSource.X, OriginSource.Y, FloorZ);
+	const FTransform FloorTransform = FloorComponent->GetComponentTransform();
+	const int32 SegmentCount = FMath::Max(8, CampusLoop2TeacherVisionFloorSegments);
+	const float ConeLength = CampusLoop2TeacherDetectionDistance;
+	const float HalfWidth = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherHorizontalAngle * 0.5f)) * ConeLength;
+	const float HalfHeight = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherVerticalAngle * 0.5f)) * ConeLength;
+
+	TArray<FVector> Vertices;
+	Vertices.Reserve(SegmentCount + 2);
+	Vertices.Add(FloorTransform.InverseTransformPosition(OriginWorld));
+	for (int32 SegmentIndex = 0; SegmentIndex <= SegmentCount; ++SegmentIndex)
+	{
+		const float AngleRadians = (static_cast<float>(SegmentIndex) / static_cast<float>(SegmentCount)) * 2.0f * PI;
+		const FVector ConeEndWorld = VisionTransform.TransformPosition(FVector(
+			ConeLength,
+			FMath::Cos(AngleRadians) * HalfWidth,
+			FMath::Sin(AngleRadians) * HalfHeight));
+		const FVector ProjectedEndWorld(ConeEndWorld.X, ConeEndWorld.Y, FloorZ);
+		Vertices.Add(FloorTransform.InverseTransformPosition(ProjectedEndWorld));
+	}
+
+	TArray<int32> Triangles;
+	Triangles.Reserve(SegmentCount * 6);
+	for (int32 SegmentIndex = 1; SegmentIndex <= SegmentCount; ++SegmentIndex)
+	{
+		Triangles.Add(0);
+		Triangles.Add(SegmentIndex);
+		Triangles.Add(SegmentIndex + 1);
+		Triangles.Add(SegmentIndex + 1);
+		Triangles.Add(SegmentIndex);
+		Triangles.Add(0);
+	}
+
+	TArray<FVector> Normals;
+	Normals.Init(FVector::UpVector, Vertices.Num());
+	TArray<FVector2D> UVs;
+	UVs.Init(FVector2D::ZeroVector, Vertices.Num());
+	TArray<FLinearColor> VertexColors;
+	VertexColors.Init(CampusLoop2TeacherVisionFloorColor, Vertices.Num());
+	TArray<FProcMeshTangent> Tangents;
+	Tangents.Init(FProcMeshTangent(1.0f, 0.0f, 0.0f), Vertices.Num());
+
+	FloorComponent->ClearAllMeshSections();
+	FloorComponent->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, VertexColors, Tangents, false);
+}
+
+static UProceduralMeshComponent* CampusFindLoop2TeacherVisionConeComponent(AActor* TeacherActor)
+{
+	if (!TeacherActor)
+	{
+		return nullptr;
+	}
+
+	TArray<UProceduralMeshComponent*> ExistingVisionConeComponents;
+	TeacherActor->GetComponents<UProceduralMeshComponent>(ExistingVisionConeComponents);
+	for (UProceduralMeshComponent* ExistingVisionConeComponent : ExistingVisionConeComponents)
+	{
+		if (ExistingVisionConeComponent && ExistingVisionConeComponent->GetFName() == FName(TEXT("Loop2TeacherVisionCone")))
+		{
+			return ExistingVisionConeComponent;
+		}
+	}
+
+	return nullptr;
+}
+
+static UProceduralMeshComponent* CampusEnsureLoop2TeacherVisionConeComponent(AActor* TeacherActor, USceneComponent* VisionPivot)
+{
+	if (!TeacherActor)
+	{
+		return nullptr;
+	}
+
+	UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(TeacherActor);
+	if (!VisionConeComponent)
+	{
+		VisionConeComponent = NewObject<UProceduralMeshComponent>(TeacherActor, TEXT("Loop2TeacherVisionCone"));
+		VisionConeComponent->SetupAttachment(VisionPivot ? VisionPivot : TeacherActor->GetRootComponent());
+		VisionConeComponent->RegisterComponent();
+		TeacherActor->AddInstanceComponent(VisionConeComponent);
+	}
+
+	return VisionConeComponent;
+}
+
+static UProceduralMeshComponent* CampusFindLoop2TeacherVisionFloorComponent(AActor* TeacherActor)
+{
+	if (!TeacherActor)
+	{
+		return nullptr;
+	}
+
+	TArray<UProceduralMeshComponent*> ExistingVisionFloorComponents;
+	TeacherActor->GetComponents<UProceduralMeshComponent>(ExistingVisionFloorComponents);
+	for (UProceduralMeshComponent* ExistingVisionFloorComponent : ExistingVisionFloorComponents)
+	{
+		if (ExistingVisionFloorComponent && ExistingVisionFloorComponent->GetFName() == FName(TEXT("Loop2TeacherVisionFloor")))
+		{
+			return ExistingVisionFloorComponent;
+		}
+	}
+
+	return nullptr;
+}
+
+static UProceduralMeshComponent* CampusEnsureLoop2TeacherVisionFloorComponent(AActor* TeacherActor)
+{
+	if (!TeacherActor)
+	{
+		return nullptr;
+	}
+
+	UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(TeacherActor);
+	if (!VisionFloorComponent)
+	{
+		VisionFloorComponent = NewObject<UProceduralMeshComponent>(TeacherActor, TEXT("Loop2TeacherVisionFloor"));
+		VisionFloorComponent->SetupAttachment(TeacherActor->GetRootComponent());
+		VisionFloorComponent->RegisterComponent();
+		TeacherActor->AddInstanceComponent(VisionFloorComponent);
+	}
+
+	return VisionFloorComponent;
+}
+
+static void CampusApplyLoop2TeacherVisionMaterial(UProceduralMeshComponent* MeshComponent, const FLinearColor& Color, float Opacity)
+{
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	if (UMaterialInterface* VisionMaterial = LoadObject<UMaterialInterface>(nullptr, CampusLoop2TeacherVisionConeMaterialPath))
+	{
+		UMaterialInstanceDynamic* DynamicVisionMaterial = MeshComponent->CreateDynamicMaterialInstance(0, VisionMaterial);
+		if (DynamicVisionMaterial)
+		{
+			DynamicVisionMaterial->SetVectorParameterValue(TEXT("Color"), Color);
+			DynamicVisionMaterial->SetVectorParameterValue(TEXT("BaseColor"), Color);
+			DynamicVisionMaterial->SetVectorParameterValue(TEXT("Tint"), Color);
+			DynamicVisionMaterial->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			DynamicVisionMaterial->SetScalarParameterValue(TEXT("Alpha"), Opacity);
+		}
+		else
+		{
+			MeshComponent->SetMaterial(0, VisionMaterial);
+		}
+	}
+}
 
 static FRotator CampusRuntimeLookAtYaw(const FVector& From, const FVector& To)
 {
@@ -1552,13 +1785,13 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 	UpdateLoop2TeacherVisionPivotTransform(TEXT("setup"));
 	if (CampusShouldLogLoop2Teacher())
 	{
-		UE_LOG(LogTemp, Log, TEXT("Campus Loop2 teacher setup actor=%s label=%s loc=%s rot=%s patrolA=%s patrolB=%s."),
+		UE_LOG(LogTemp, Log, TEXT("Campus Loop2 teacher setup actor=%s label=%s loc=%s rot=%s sweepHalfAngle=%.1f turnSpeed=%.1f."),
 			*LoopTeacherActor->GetName(),
 			*LoopTeacherActor->GetActorNameOrLabel(),
 			*LoopTeacherActor->GetActorLocation().ToString(),
 			*LoopTeacherActor->GetActorRotation().ToString(),
-			*CampusLoop2TeacherLocation.ToString(),
-			*CampusLoop2TeacherPatrolFrontLocation.ToString());
+			CampusLoop2TeacherSweepHalfAngleDegrees,
+			CampusLoop2TeacherTurnSpeedDegreesPerSecond);
 	}
 	TArray<UStaticMeshComponent*> LegacyStaticMeshComponents;
 	LoopTeacherActor->GetComponents<UStaticMeshComponent>(LegacyStaticMeshComponents);
@@ -1569,8 +1802,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 			LegacyStaticMeshComponent->DestroyComponent();
 		}
 	}
-	LoopTeacherVisionCone = nullptr;
-
 	LoopTeacherVisionDetector = LoopTeacherActor->FindComponentByClass<UCampusVisionDetectorComponent>();
 	if (!LoopTeacherVisionDetector)
 	{
@@ -1638,6 +1869,61 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		}
 	}
 
+	UProceduralMeshComponent* VisionConeComponent = CampusEnsureLoop2TeacherVisionConeComponent(LoopTeacherActor, LoopTeacherVisionPivot);
+	if (VisionConeComponent)
+	{
+		if (LoopTeacherVisionPivot)
+		{
+			VisionConeComponent->AttachToComponent(LoopTeacherVisionPivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+
+		CampusBuildLoop2TeacherVisionConeMesh(VisionConeComponent);
+		const float ConeLength = CampusLoop2TeacherDetectionDistance;
+		const float ConeHalfWidth = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherHorizontalAngle * 0.5f)) * ConeLength;
+		const float ConeHalfHeight = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherVerticalAngle * 0.5f)) * ConeLength;
+		VisionConeComponent->SetMobility(EComponentMobility::Movable);
+		VisionConeComponent->SetRelativeLocation(FVector::ZeroVector);
+		VisionConeComponent->SetRelativeRotation(FRotator::ZeroRotator);
+		VisionConeComponent->SetRelativeScale3D(FVector::OneVector);
+		VisionConeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		VisionConeComponent->SetGenerateOverlapEvents(false);
+		VisionConeComponent->SetCastShadow(false);
+		VisionConeComponent->SetHiddenInGame(false, true);
+		VisionConeComponent->SetVisibility(true, true);
+		VisionConeComponent->TranslucencySortPriority = 5;
+		CampusApplyLoop2TeacherVisionMaterial(VisionConeComponent, CampusLoop2TeacherVisionConeColor, CampusLoop2TeacherVisionConeOpacity);
+
+		if (CampusShouldLogLoop2Teacher())
+		{
+			UE_LOG(LogTemp, Log, TEXT("Campus Loop2 teacher vision cone loc=%s rot=%s scale=%s length=%.1f halfWidth=%.1f halfHeight=%.1f opacity=%.2f."),
+				*VisionConeComponent->GetComponentLocation().ToString(),
+				*VisionConeComponent->GetComponentRotation().ToString(),
+				*VisionConeComponent->GetComponentScale().ToString(),
+				ConeLength,
+				ConeHalfWidth,
+				ConeHalfHeight,
+				CampusLoop2TeacherVisionConeOpacity);
+		}
+	}
+
+	UProceduralMeshComponent* VisionFloorComponent = CampusEnsureLoop2TeacherVisionFloorComponent(LoopTeacherActor);
+	if (VisionFloorComponent)
+	{
+		VisionFloorComponent->AttachToComponent(LoopTeacherActor->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		CampusBuildLoop2TeacherVisionFloorMesh(VisionFloorComponent, LoopTeacherActor, LoopTeacherVisionPivot);
+		VisionFloorComponent->SetMobility(EComponentMobility::Movable);
+		VisionFloorComponent->SetRelativeLocation(FVector::ZeroVector);
+		VisionFloorComponent->SetRelativeRotation(FRotator::ZeroRotator);
+		VisionFloorComponent->SetRelativeScale3D(FVector::OneVector);
+		VisionFloorComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		VisionFloorComponent->SetGenerateOverlapEvents(false);
+		VisionFloorComponent->SetCastShadow(false);
+		VisionFloorComponent->SetHiddenInGame(false, true);
+		VisionFloorComponent->SetVisibility(true, true);
+		VisionFloorComponent->TranslucencySortPriority = 4;
+		CampusApplyLoop2TeacherVisionMaterial(VisionFloorComponent, CampusLoop2TeacherVisionFloorColor, CampusLoop2TeacherVisionFloorOpacity);
+	}
+
 	LogLoop2TeacherState(TEXT("setup"));
 	LogLoop2TeacherConeDiagnostics(TEXT("setup"));
 	LogLoop2TeacherSelfTest(TEXT("setup"));
@@ -1666,9 +1952,13 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 		LoopTeacherVisionBeam->SetVisibility(false, true);
 	}
 
-	if (LoopTeacherVisionCone)
+	if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
 	{
-		LoopTeacherVisionCone->SetVisibility(false, true);
+		VisionConeComponent->SetVisibility(false, true);
+	}
+	if (UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(LoopTeacherActor))
+	{
+		VisionFloorComponent->SetVisibility(false, true);
 	}
 
 	if (LoopTeacherActor)
@@ -1683,7 +1973,7 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 
 	if (LoopTeacherVisionPivot)
 	{
-		LoopTeacherVisionPivot->SetRelativeRotation(CampusLoop2TeacherVisionBaseRelativeRotation);
+		LoopTeacherVisionPivot->SetRelativeRotation(CampusLoop2TeacherVisionBaseRelativeRotation());
 	}
 
 	TeacherSuspicion = 0.0f;
@@ -1762,6 +2052,10 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
 	LastTeacherProcessedFrameCounter = GFrameCounter;
 	UpdateLoop2TeacherPatrol(DeltaTime);
 	UpdateLoop2TeacherVisionPivotTransform(TEXT("sweep"));
+	if (UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(LoopTeacherActor))
+	{
+		CampusBuildLoop2TeacherVisionFloorMesh(VisionFloorComponent, LoopTeacherActor, LoopTeacherVisionPivot);
+	}
 	DrawLoop2TeacherDebugAxes();
 	const float TimeSinceTeacherVisionActivated = World ? World->TimeSeconds - TeacherVisionActivatedTime : 0.0f;
 	if (!bTeacherDebugScreenshotRequested
@@ -1788,7 +2082,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
 		const float ProducedMove = bHasLastTeacherSweepEndTransform ? FVector::Dist(CurrentEndLocation, LastTeacherSweepEndLocation) : 0.0f;
 		const float ProducedYawDelta = bHasLastTeacherSweepEndTransform ? FMath::Abs(FMath::FindDeltaAngleDegrees(LastTeacherSweepEndRotation.Yaw, CurrentEndRotation.Yaw)) : 0.0f;
 		const float SameFrameMove = FVector::Dist(CurrentEndLocation, TeacherSweepFrameStartLocation);
-		const float ExpectedSameFrameMove = CampusLoop2TeacherPatrolSpeed * CampusLoop2TeacherMaxPatrolDeltaTime + CampusLoop2TeacherTeleportSlack;
+		const float ExpectedSameFrameMove = CampusLoop2TeacherTeleportSlack;
 		const bool bPositionJumpSameFrame = TeacherSweepsThisFrame > 1 && SameFrameMove > ExpectedSameFrameMove;
 		const bool bSweepProducedRotationJump = ProducedYawDelta > 45.0f;
 		if (bPositionJumpSameFrame || bSweepProducedRotationJump)
@@ -1876,46 +2170,29 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherPatrol(float DeltaTime)
 	}
 
 	const FVector CurrentLocation = LoopTeacherActor->GetActorLocation();
-	const FVector TargetLocation = CampusLoop2TeacherRootLocationFromFootPoint(bTeacherPatrolMovingForward ? CampusLoop2TeacherPatrolFrontLocation : CampusLoop2TeacherLocation);
-	FVector ToTarget = TargetLocation - CurrentLocation;
-	ToTarget.Z = 0.0f;
-
-	if (ToTarget.SizeSquared() <= FMath::Square(CampusLoop2TeacherPatrolAcceptanceRadius))
+	const FVector FixedRootLocation = CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation);
+	if (!CurrentLocation.Equals(FixedRootLocation, 0.5f))
 	{
-		bTeacherPatrolMovingForward = !bTeacherPatrolMovingForward;
-		if (CampusShouldLogLoop2Teacher())
-		{
-			const FVector NextTargetLocation = CampusLoop2TeacherRootLocationFromFootPoint(bTeacherPatrolMovingForward ? CampusLoop2TeacherPatrolFrontLocation : CampusLoop2TeacherLocation);
-			UE_LOG(LogTemp, Log, TEXT("Campus TeacherDiag patrolTurnQueued current=%s next=%s currentRot=%s movingForward=%d."),
-				*CurrentLocation.ToString(),
-				*NextTargetLocation.ToString(),
-				*LoopTeacherActor->GetActorRotation().ToString(),
-				bTeacherPatrolMovingForward);
-		}
-		LogLoop2TeacherState(TEXT("patrol-turn"));
-		return;
+		LoopTeacherActor->SetActorLocation(FixedRootLocation, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 
-	const FVector Direction = ToTarget.GetSafeNormal();
-	const FVector DeltaMove = Direction * CampusLoop2TeacherPatrolSpeed * DeltaTime;
-	const FRotator TargetRotation = Direction.Rotation();
 	const FRotator CurrentRotation = LoopTeacherActor->GetActorRotation();
-	const float NextYaw = FMath::FixedTurn(CurrentRotation.Yaw, TargetRotation.Yaw, CampusLoop2TeacherTurnSpeedDegreesPerSecond * DeltaTime);
+	const float BaseYaw = TeacherBaseRotation.Yaw;
+	const float TargetYaw = BaseYaw + (bTeacherPatrolMovingForward ? CampusLoop2TeacherSweepHalfAngleDegrees : -CampusLoop2TeacherSweepHalfAngleDegrees);
+	const float NextYaw = FMath::FixedTurn(CurrentRotation.Yaw, TargetYaw, CampusLoop2TeacherTurnSpeedDegreesPerSecond * DeltaTime);
 	LoopTeacherActor->SetActorRotation(FRotator(0.0f, NextYaw, 0.0f));
+	const float RemainingYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(NextYaw, TargetYaw));
+	if (RemainingYaw <= CampusLoop2TeacherSweepAngleToleranceDegrees)
+	{
+		bTeacherPatrolMovingForward = !bTeacherPatrolMovingForward;
+		LogLoop2TeacherState(TEXT("sweep-turn"));
+	}
 
-	FHitResult MoveHit;
-	const FVector BeforeMoveLocation = LoopTeacherActor->GetActorLocation();
-	LoopTeacherActor->AddActorWorldOffset(DeltaMove, true, &MoveHit, ETeleportType::None);
-	const FVector AfterMoveLocation = LoopTeacherActor->GetActorLocation();
 	if (CampusShouldLogLoop2Teacher())
 	{
 		UWorld* World = GetWorld();
 		const float CurrentTime = World ? World->TimeSeconds : 0.0f;
-		const FVector ActualMove = AfterMoveLocation - BeforeMoveLocation;
-		const float ActualMoveDistance = ActualMove.Size();
-		const float ExpectedMoveDistance = DeltaMove.Size();
-		const bool bSuspiciousTeleport = ActualMoveDistance > ExpectedMoveDistance + CampusLoop2TeacherTeleportSlack;
-		if (bSuspiciousTeleport || CurrentTime - LastTeacherDiagnosticsLogTime >= CampusLoop2TeacherDiagnosticsInterval)
+		if (CurrentTime - LastTeacherDiagnosticsLogTime >= CampusLoop2TeacherDiagnosticsInterval)
 		{
 			LastTeacherDiagnosticsLogTime = CurrentTime;
 			const USkeletalMeshComponent* MeshComponent = LoopTeacherActor->FindComponentByClass<USkeletalMeshComponent>();
@@ -1924,8 +2201,6 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherPatrol(float DeltaTime)
 			const FVector VisionForward = LoopTeacherVisionPivot ? LoopTeacherVisionPivot->GetForwardVector() : ActorForward;
 			const FVector BeamForward = CampusLoop2TeacherBeamVisualForward(LoopTeacherVisionBeam);
 			const FVector VisionLocation = LoopTeacherVisionPivot ? LoopTeacherVisionPivot->GetComponentLocation() : FVector::ZeroVector;
-			const FVector StartRootLocation = CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation);
-			const FVector EndRootLocation = CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherPatrolFrontLocation);
 			const float AngleActorMesh = CampusHorizontalAngleBetween(ActorForward, MeshForward);
 			const float AngleActorVision = CampusHorizontalAngleBetween(ActorForward, VisionForward);
 			const float AngleVisionBeam = CampusHorizontalAngleBetween(VisionForward, BeamForward);
@@ -1933,21 +2208,18 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherPatrol(float DeltaTime)
 				|| AngleActorVision > CampusLoop2TeacherOrientationMismatchDegrees
 				|| AngleVisionBeam > CampusLoop2TeacherConeMismatchDegrees;
 			const bool bConeMismatch = LoopTeacherVisionBeam && FMath::Abs(LoopTeacherVisionBeam->OuterConeAngle * 2.0f - CampusLoop2TeacherHorizontalAngle) > CampusLoop2TeacherConeMismatchDegrees;
-			UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag move before=%s after=%s delta=%s actual=%.2f expected=%.2f teleport=%d orientationMismatch=%d visualConeMismatch=%d target=%s dir=%s blocked=%d hit=%s distA=%.2f distB=%.2f actorF=%s meshF=%s visionF=%s beamF=%s angleActorMesh=%.1f angleActorVision=%.1f angleVisionBeam=%.1f detectorH=%.1f detectorV=%.1f beamOuter=%.1f beamRadius=%.1f visionLoc=%s."),
-				*BeforeMoveLocation.ToString(),
-				*AfterMoveLocation.ToString(),
-				*ActualMove.ToString(),
-				ActualMoveDistance,
-				ExpectedMoveDistance,
-				bSuspiciousTeleport,
+			UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag sweep loc=%s baseYaw=%.1f currentYaw=%.1f targetYaw=%.1f nextYaw=%.1f remainingYaw=%.1f halfAngle=%.1f turnSpeed=%.1f turningRight=%d orientationMismatch=%d visualConeMismatch=%d actorF=%s meshF=%s visionF=%s beamF=%s angleActorMesh=%.1f angleActorVision=%.1f angleVisionBeam=%.1f detectorH=%.1f detectorV=%.1f beamOuter=%.1f beamRadius=%.1f visionLoc=%s."),
+				*LoopTeacherActor->GetActorLocation().ToString(),
+				BaseYaw,
+				CurrentRotation.Yaw,
+				TargetYaw,
+				NextYaw,
+				RemainingYaw,
+				CampusLoop2TeacherSweepHalfAngleDegrees,
+				CampusLoop2TeacherTurnSpeedDegreesPerSecond,
+				bTeacherPatrolMovingForward,
 				bOrientationMismatch,
 				bConeMismatch,
-				*TargetLocation.ToString(),
-				*Direction.ToString(),
-				MoveHit.bBlockingHit,
-				MoveHit.GetActor() ? *MoveHit.GetActor()->GetActorNameOrLabel() : TEXT("None"),
-				FVector::Dist2D(AfterMoveLocation, StartRootLocation),
-				FVector::Dist2D(AfterMoveLocation, EndRootLocation),
 				*ActorForward.ToString(),
 				*MeshForward.ToString(),
 				*VisionForward.ToString(),
@@ -1961,19 +2233,6 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherPatrol(float DeltaTime)
 				LoopTeacherVisionBeam ? LoopTeacherVisionBeam->AttenuationRadius : -1.0f,
 				*VisionLocation.ToString());
 		}
-	}
-	if (MoveHit.bBlockingHit)
-	{
-		bTeacherPatrolMovingForward = !bTeacherPatrolMovingForward;
-		if (CampusShouldLogLoop2Teacher())
-		{
-			UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 teacher patrol blocked by=%s hit=%s current=%s nextForward=%d."),
-				MoveHit.GetActor() ? *MoveHit.GetActor()->GetName() : TEXT("None"),
-				*MoveHit.ImpactPoint.ToString(),
-				*LoopTeacherActor->GetActorLocation().ToString(),
-				bTeacherPatrolMovingForward);
-		}
-		LogLoop2TeacherState(TEXT("patrol-blocked"));
 	}
 }
 
@@ -1991,16 +2250,28 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherVisionPivotTransform(const 
 
 	const FVector ActorForwardFlat = FVector(LoopTeacherActor->GetActorForwardVector().X, LoopTeacherActor->GetActorForwardVector().Y, 0.0f).GetSafeNormal();
 	const FVector GameplayForward = ActorForwardFlat.IsNearlyZero() ? FVector::ForwardVector : ActorForwardFlat;
-	const FVector EyeBaseLocation = CampusLoop2TeacherStableEyeLocation(LoopTeacherActor);
-	const FVector DesiredLocation = EyeBaseLocation + GameplayForward * CampusLoop2TeacherFaceVisionForwardOffset;
-	const FRotator DesiredRotation(CampusLoop2TeacherVisionBaseRelativeRotation.Pitch, GameplayForward.Rotation().Yaw, 0.0f);
+	const bool bPivotAttachedToHead = bHasHeadReference
+		&& MeshComponent
+		&& LoopTeacherVisionPivot->GetAttachParent() == MeshComponent
+		&& LoopTeacherVisionPivot->GetAttachSocketName() == HeadReferenceName;
+	const FVector HeadForward = bHasHeadReference
+		? HeadReferenceTransform.GetRotation().GetForwardVector().GetSafeNormal()
+		: FVector::ZeroVector;
+	const FVector DesiredForward = bHasHeadReference && !HeadForward.IsNearlyZero() ? HeadForward : GameplayForward;
+	const FVector EyeBaseLocation = bHasHeadReference
+		? HeadReferenceTransform.GetLocation()
+		: CampusLoop2TeacherStableEyeLocation(LoopTeacherActor);
+	const FVector DesiredLocation = EyeBaseLocation + DesiredForward * CampusLoop2TeacherFaceVisionForwardOffset;
+	const FRotator DesiredRotation = bHasHeadReference
+		? (CampusLoop2TeacherVisionRelativeRotation() * HeadReferenceTransform.GetRotation()).Rotator()
+		: FRotator(CampusLoop2TeacherVisionBaseRelativeRotation().Pitch, GameplayForward.Rotation().Yaw, 0.0f);
 
 	const FVector OldLocation = LoopTeacherVisionPivot->GetComponentLocation();
 	const FRotator OldRotation = LoopTeacherVisionPivot->GetComponentRotation();
-	if (LoopTeacherActor->GetRootComponent() && LoopTeacherVisionPivot->GetAttachParent() == LoopTeacherActor->GetRootComponent())
+	if (bPivotAttachedToHead)
 	{
-		LoopTeacherVisionPivot->SetRelativeLocation(CampusLoop2TeacherEyeRelativeLocation() + GameplayForward * CampusLoop2TeacherFaceVisionForwardOffset);
-		LoopTeacherVisionPivot->SetWorldRotation(DesiredRotation, false, nullptr, ETeleportType::None);
+		LoopTeacherVisionPivot->SetRelativeLocation(FVector(CampusLoop2TeacherFaceVisionForwardOffset, 0.0f, 0.0f));
+		LoopTeacherVisionPivot->SetRelativeRotation(CampusLoop2TeacherVisionBaseRelativeRotation());
 	}
 	else
 	{
@@ -2017,18 +2288,18 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherVisionPivotTransform(const 
 	{
 		const float MoveDistance = FVector::Dist(OldLocation, DesiredLocation);
 		const float YawDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(OldRotation.Yaw, DesiredRotation.Yaw));
-		const float ForwardAngle = CampusHorizontalAngleBetween(LoopTeacherVisionPivot->GetForwardVector(), GameplayForward);
+		const float ForwardAngle = CampusHorizontalAngleBetween(LoopTeacherVisionPivot->GetForwardVector(), DesiredForward);
 		const FVector BeamVisualForward = CampusLoop2TeacherBeamVisualForward(LoopTeacherVisionBeam);
-		const float BeamAngle = LoopTeacherVisionBeam ? CampusHorizontalAngleBetween(BeamVisualForward, GameplayForward) : 999.0f;
+		const float BeamAngle = LoopTeacherVisionBeam ? CampusHorizontalAngleBetween(BeamVisualForward, DesiredForward) : 999.0f;
 		const bool bOriginWrong = FVector::Dist(LoopTeacherVisionPivot->GetComponentLocation(), DesiredLocation) > 2.0f;
-		const float HeadSocketOffset = bHasHeadReference ? FVector::Dist(HeadReferenceTransform.GetLocation(), DesiredLocation) : -1.0f;
+		const float HeadSocketOffset = bHasHeadReference ? FVector::Dist(HeadReferenceTransform.GetLocation(), LoopTeacherVisionPivot->GetComponentLocation()) : -1.0f;
 		const bool bDirectionWrong = ForwardAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees
 			|| BeamAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees;
-		UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag pivotSync context=%s originWrong=%d directionWrong=%d headSocketSuspicious=%d headRef=%s hasHeadRef=%d headSocketOffset=%.1f oldLoc=%s newLoc=%s move=%.2f oldRot=%s newRot=%s yawDelta=%.1f gameplayForward=%s pivotF=%s beamF=%s forwardAngle=%.1f beamAngle=%.1f."),
+		UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag pivotSync context=%s originWrong=%d directionWrong=%d headSocketSuspicious=%d headRef=%s hasHeadRef=%d headSocketOffset=%.1f oldLoc=%s newLoc=%s move=%.2f oldRot=%s newRot=%s yawDelta=%.1f desiredForward=%s gameplayForward=%s pivotF=%s beamF=%s forwardAngle=%.1f beamAngle=%.1f."),
 			Context ? Context : TEXT("None"),
 			bOriginWrong,
 			bDirectionWrong,
-			bHasHeadReference && HeadSocketOffset > 55.0f,
+			bHasHeadReference && HeadSocketOffset > 8.0f,
 			*HeadReferenceName.ToString(),
 			bHasHeadReference,
 			HeadSocketOffset,
@@ -2038,6 +2309,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherVisionPivotTransform(const 
 			*OldRotation.ToString(),
 			*LoopTeacherVisionPivot->GetComponentRotation().ToString(),
 			YawDelta,
+			*DesiredForward.ToString(),
 			*GameplayForward.ToString(),
 			*LoopTeacherVisionPivot->GetForwardVector().ToString(),
 			LoopTeacherVisionBeam ? *BeamVisualForward.ToString() : TEXT("None"),
@@ -2214,18 +2486,23 @@ void UCampusLoop1RuntimeSubsystem::LogLoop2TeacherConeDiagnostics(const TCHAR* C
 	const float GameplayHeadUpAngle = CampusHorizontalAngleBetween(HeadReferenceUp, GameplayForward);
 	const float VisionHeadForwardAngle = CampusHorizontalAngleBetween(VisionForward, HeadReferenceForward);
 	const float BeamHeadForwardAngle = CampusHorizontalAngleBetween(BeamForward, HeadReferenceForward);
+	const FVector ExpectedVisionForward = bHasHeadReference && !HeadReferenceForward.IsNearlyZero()
+		? HeadReferenceForward
+		: GameplayForward;
+	const float ExpectedVisionAngle = CampusHorizontalAngleBetween(VisionForward, ExpectedVisionForward);
+	const float ExpectedBeamAngle = CampusHorizontalAngleBetween(BeamForward, ExpectedVisionForward);
 	const float BeamPivotDistance = LoopTeacherVisionPivot && LoopTeacherVisionBeam ? FVector::Dist(BeamLocation, VisionLocation) : -1.0f;
 	const float BeamHeadDistance = LoopTeacherVisionBeam ? FVector::Dist(BeamLocation, HeadReferenceLocation) : -1.0f;
 	const float VisionOriginHeightAlpha = MeshHeight > KINDA_SMALL_NUMBER ? (VisionLocation.Z - MeshBoundsMin.Z) / MeshHeight : -1.0f;
 	const float VisionStableEyeDistance = FVector::Dist(VisionLocation, StableEyeLocation);
-	const bool bHeadSocketSuspicious = bHasHeadReference && FVector::Dist(HeadReferenceLocation, StableEyeLocation) > 55.0f;
+	const bool bHeadSocketSuspicious = false;
 	const bool bVisionOriginWrong = !MeshComponent
-		|| VisionOriginHeightAlpha < 0.62f
-		|| VisionOriginHeightAlpha > 1.08f
-		|| VisionStableEyeDistance > 4.0f;
+		|| (bHasHeadReference
+			? VisionOriginHeadDistance > FMath::Max(CampusLoop2TeacherFaceVisionForwardOffset + 8.0f, 8.0f)
+			: (VisionOriginHeightAlpha < 0.62f || VisionOriginHeightAlpha > 1.08f || VisionStableEyeDistance > 4.0f));
 	const bool bVisionDirectionWrong = !bHasHeadReference
-		|| GameplayVisionAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees
-		|| GameplayBeamAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees;
+		|| ExpectedVisionAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees
+		|| ExpectedBeamAngle > CampusLoop2TeacherGameplayDirectionMismatchDegrees;
 	const bool bGameplayConeOriginWrong = !bHasHeadReference
 		|| GameplayEyeOffsetDistance > 10.0f
 		|| (CampusLoop2TeacherFaceVisionForwardOffset > KINDA_SMALL_NUMBER && GameplayEyeForwardOffset < CampusLoop2TeacherFaceVisionForwardOffset * 0.5f);
@@ -2562,7 +2839,6 @@ AActor* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherActor()
 			LoopTeacherActor = nullptr;
 			LoopTeacherVisionDetector = nullptr;
 			LoopTeacherVisionBeam = nullptr;
-			LoopTeacherVisionCone = nullptr;
 			LoopTeacherVisionPivot = nullptr;
 		}
 		else
@@ -2576,7 +2852,7 @@ AActor* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherActor()
 						*CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation).ToString(),
 						bLoop2TeacherVisionActive);
 				}
-				ExistingTeacher->SetActorLocationAndRotation(CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation), CampusLoop2TeacherRotation, false, nullptr, ETeleportType::TeleportPhysics);
+				ExistingTeacher->SetActorLocationAndRotation(CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation), CampusLoop2TeacherInitialRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 			}
 			ExistingTeacher->SetActorScale3D(CampusLoop2TeacherScale);
 			if (UCapsuleComponent* CollisionComponent = Cast<UCapsuleComponent>(ExistingTeacher->GetRootComponent()))
@@ -2627,7 +2903,7 @@ AActor* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherActor()
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.Name = FName(CampusLoop2TeacherActorName);
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AActor* TeacherActor = World->SpawnActor<AActor>(AActor::StaticClass(), CampusLoop2TeacherLocation, CampusLoop2TeacherRotation, SpawnParameters);
+	AActor* TeacherActor = World->SpawnActor<AActor>(AActor::StaticClass(), CampusLoop2TeacherLocation, CampusLoop2TeacherInitialRotation(), SpawnParameters);
 	if (!TeacherActor)
 	{
 		return nullptr;
@@ -2678,7 +2954,7 @@ AActor* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherActor()
 			*TeacherActor->GetActorLocation().ToString(),
 			*CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation).ToString());
 	}
-	TeacherActor->SetActorLocationAndRotation(CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation), CampusLoop2TeacherRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	TeacherActor->SetActorLocationAndRotation(CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation), CampusLoop2TeacherInitialRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	TeacherActor->SetActorScale3D(CampusLoop2TeacherScale);
 	return TeacherActor;
 }
@@ -2695,7 +2971,8 @@ USceneComponent* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVisionPivot()
 	FTransform HeadReferenceTransform = FTransform::Identity;
 	FName HeadReferenceName(NAME_None);
 	const bool bHasHeadReference = CampusFindTeacherReferenceTransform(MeshComponent, HeadReferenceTransform, HeadReferenceName);
-	USceneComponent* PivotParent = LoopTeacherActor->GetRootComponent();
+	USceneComponent* PivotParent = bHasHeadReference && MeshComponent ? MeshComponent : LoopTeacherActor->GetRootComponent();
+	const FName PivotSocketName = bHasHeadReference ? HeadReferenceName : NAME_None;
 
 	TArray<USceneComponent*> SceneComponents;
 	LoopTeacherActor->GetComponents<USceneComponent>(SceneComponents);
@@ -2704,23 +2981,33 @@ USceneComponent* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVisionPivot()
 		if (SceneComponent && SceneComponent->GetFName() == PivotName)
 		{
 			SceneComponent->SetUsingAbsoluteLocation(false);
-			SceneComponent->SetUsingAbsoluteRotation(true);
+			SceneComponent->SetUsingAbsoluteRotation(!bHasHeadReference);
 			SceneComponent->SetUsingAbsoluteScale(false);
 			if (PivotParent)
 			{
-				SceneComponent->AttachToComponent(PivotParent, FAttachmentTransformRules::KeepWorldTransform);
-				SceneComponent->SetRelativeLocation(CampusLoop2TeacherEyeRelativeLocation());
+				SceneComponent->AttachToComponent(
+					PivotParent,
+					bHasHeadReference ? FAttachmentTransformRules::SnapToTargetNotIncludingScale : FAttachmentTransformRules::KeepWorldTransform,
+					PivotSocketName);
+				SceneComponent->SetRelativeLocation(bHasHeadReference
+					? FVector(CampusLoop2TeacherFaceVisionForwardOffset, 0.0f, 0.0f)
+					: CampusLoop2TeacherEyeRelativeLocation());
+				SceneComponent->SetRelativeRotation(bHasHeadReference
+					? CampusLoop2TeacherVisionBaseRelativeRotation()
+					: FRotator::ZeroRotator);
 			}
 			LoopTeacherVisionPivot = SceneComponent;
 			UpdateLoop2TeacherVisionPivotTransform(TEXT("reuse-pivot"));
 			if (CampusShouldLogLoop2Teacher())
 			{
 				const float HeadSocketOffset = bHasHeadReference ? FVector::Dist(HeadReferenceTransform.GetLocation(), SceneComponent->GetComponentLocation()) : -1.0f;
-				UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag visionPivotAttachedToStableRoot=1 headRefAvailable=%d headRef=%s headSocketOffset=%.1f parent=%s pivotWorld=%s pivotRel=%s pivotRelRot=%s."),
+				UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag visionPivotAttachedToHead=%d headRefAvailable=%d headRef=%s headSocketOffset=%.1f parent=%s socket=%s pivotWorld=%s pivotRel=%s pivotRelRot=%s."),
+					bHasHeadReference,
 					bHasHeadReference,
 					*HeadReferenceName.ToString(),
 					HeadSocketOffset,
 					PivotParent ? *PivotParent->GetName() : TEXT("None"),
+					*PivotSocketName.ToString(),
 					*SceneComponent->GetComponentLocation().ToString(),
 					*SceneComponent->GetRelativeLocation().ToString(),
 					*SceneComponent->GetRelativeRotation().ToString());
@@ -2732,12 +3019,17 @@ USceneComponent* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVisionPivot()
 	USceneComponent* PivotComponent = NewObject<USceneComponent>(LoopTeacherActor, PivotName);
 	PivotComponent->SetMobility(EComponentMobility::Movable);
 	PivotComponent->SetUsingAbsoluteLocation(false);
-	PivotComponent->SetUsingAbsoluteRotation(true);
+	PivotComponent->SetUsingAbsoluteRotation(!bHasHeadReference);
 	PivotComponent->SetUsingAbsoluteScale(false);
 	if (PivotParent)
 	{
-		PivotComponent->SetupAttachment(PivotParent);
-		PivotComponent->SetRelativeLocation(CampusLoop2TeacherEyeRelativeLocation());
+		PivotComponent->SetupAttachment(PivotParent, PivotSocketName);
+		PivotComponent->SetRelativeLocation(bHasHeadReference
+			? FVector(CampusLoop2TeacherFaceVisionForwardOffset, 0.0f, 0.0f)
+			: CampusLoop2TeacherEyeRelativeLocation());
+		PivotComponent->SetRelativeRotation(bHasHeadReference
+			? CampusLoop2TeacherVisionBaseRelativeRotation()
+			: FRotator::ZeroRotator);
 	}
 	PivotComponent->RegisterComponent();
 	LoopTeacherActor->AddInstanceComponent(PivotComponent);
@@ -2746,11 +3038,13 @@ USceneComponent* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVisionPivot()
 	if (CampusShouldLogLoop2Teacher())
 	{
 		const float HeadSocketOffset = bHasHeadReference ? FVector::Dist(HeadReferenceTransform.GetLocation(), PivotComponent->GetComponentLocation()) : -1.0f;
-		UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag visionPivotAttachedToStableRoot=1 headRefAvailable=%d headRef=%s headSocketOffset=%.1f parent=%s pivotWorld=%s pivotRel=%s pivotRelRot=%s."),
+		UE_LOG(LogTemp, Warning, TEXT("Campus TeacherDiag visionPivotAttachedToHead=%d headRefAvailable=%d headRef=%s headSocketOffset=%.1f parent=%s socket=%s pivotWorld=%s pivotRel=%s pivotRelRot=%s."),
+			bHasHeadReference,
 			bHasHeadReference,
 			*HeadReferenceName.ToString(),
 			HeadSocketOffset,
 			PivotParent ? *PivotParent->GetName() : TEXT("None"),
+			*PivotSocketName.ToString(),
 			*PivotComponent->GetComponentLocation().ToString(),
 			*PivotComponent->GetRelativeLocation().ToString(),
 			*PivotComponent->GetRelativeRotation().ToString());

@@ -137,9 +137,6 @@ private:
 	TObjectPtr<USpotLightComponent> LoopTeacherVisionBeam;
 
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> LoopTeacherVisionCone;
-
-	UPROPERTY()
 	TObjectPtr<USceneComponent> LoopTeacherVisionPivot;
 
 	UPROPERTY()
