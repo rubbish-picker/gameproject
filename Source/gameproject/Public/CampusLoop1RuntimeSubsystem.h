@@ -78,6 +78,9 @@ private:
 	void HandleExamCompleted();
 
 	UFUNCTION()
+	void CompleteLoop1ExamTransition();
+
+	UFUNCTION()
 	void HandleExamFailed();
 
 	UFUNCTION()
@@ -159,6 +162,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
+
+	bool bLoop1ExamRetryPending = false;
 
 	UPROPERTY()
 	TObjectPtr<AActor> Loop1ExamEntryActor;
@@ -246,6 +251,7 @@ private:
 	FTimerHandle TeacherSweepTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
 	FTimerHandle Loop2LampFlickerTimerHandle;
+	FTimerHandle Loop1ExamTransitionTimerHandle;
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
 	float TeacherVisionActivatedTime = 0.0f;
 	float TeacherSuspicion = 0.0f;

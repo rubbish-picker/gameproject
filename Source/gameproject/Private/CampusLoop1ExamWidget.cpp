@@ -265,6 +265,12 @@ void UCampusLoop1ExamWidget::StopExam()
 	ResetInteractionState();
 }
 
+void UCampusLoop1ExamWidget::SetRetryMode(bool bInRetryMode)
+{
+	bRetryMode = bInRetryMode;
+	UpdateDisplay();
+}
+
 void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -301,6 +307,12 @@ FReply UCampusLoop1ExamWidget::NativeOnKeyDown(const FGeometry& InGeometry, cons
 
 void UCampusLoop1ExamWidget::HandleStartExamClicked()
 {
+	if (bShowingOutcome && bSucceeded)
+	{
+		BroadcastExamCompleted();
+		return;
+	}
+
 	if (!bRunning || bExamArmed || bShowingOutcome)
 	{
 		return;
@@ -531,11 +543,7 @@ void UCampusLoop1ExamWidget::CompleteExam()
 	{
 		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 		World->GetTimerManager().ClearTimer(PromptPreviewTimerHandle);
-		World->GetTimerManager().SetTimer(OutcomeTimerHandle, this, &UCampusLoop1ExamWidget::BroadcastExamCompleted, 1.1f, false);
-	}
-	else
-	{
-		BroadcastExamCompleted();
+		World->GetTimerManager().ClearTimer(OutcomeTimerHandle);
 	}
 }
 
@@ -587,14 +595,12 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 		if (PromptText)
 		{
 			PromptText->SetText(bSucceeded
-				? FText::FromString(TEXT("Exam complete"))
-				: FText::FromString(TEXT("Time is up")));
+				? FText::FromString(TEXT("\u8003\u8bd5\u7ed3\u675f"))
+				: FText::FromString(TEXT("\u65f6\u95f4\u5230\u4e86")));
 		}
 		if (StatusText)
 		{
-			StatusText->SetText(bSucceeded
-				? FText::FromString(TEXT("Room darkens"))
-				: FText::FromString(TEXT("Back to seat")));
+			StatusText->SetText(FText::GetEmpty());
 			StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 		}
 		if (TimeBar)
@@ -603,8 +609,12 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 		}
 		if (StartExamButton)
 		{
-			StartExamButton->SetVisibility(ESlateVisibility::Collapsed);
-			StartExamButton->SetIsEnabled(false);
+			StartExamButton->SetVisibility(bSucceeded ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+			StartExamButton->SetIsEnabled(bSucceeded);
+			if (StartExamButtonText)
+			{
+				StartExamButtonText->SetText(FText::FromString(TEXT("\u7ed3\u675f\u8003\u8bd5")));
+			}
 		}
 		SetActiveButton(INDEX_NONE);
 		return;
@@ -614,18 +624,18 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 	{
 		if (!bExamArmed)
 		{
-			PromptText->SetText(FText::FromString(TEXT("Press start to begin")));
+			PromptText->SetText(FText::FromString(TEXT("\u70b9\u51fb\u5f00\u59cb\u540e\u8fdb\u5165\u7b54\u9898")));
 		}
 		else
 		{
-			FText ActivePrompt = FText::FromString(TEXT("Click the circle"));
+			FText ActivePrompt = FText::FromString(TEXT("\u70b9\u51fb\u5706\u5f62\u6309\u952e"));
 			if (ActivePromptType == ECampusLoop1ExamPromptType::Hold)
 			{
-				ActivePrompt = FText::FromString(TEXT("Hold the circle"));
+				ActivePrompt = FText::FromString(TEXT("\u957f\u6309\u5706\u5f62\u6309\u952e"));
 			}
 			else if (ActivePromptType == ECampusLoop1ExamPromptType::Drag)
 			{
-				ActivePrompt = FText::FromString(TEXT("Drag the circle"));
+				ActivePrompt = FText::FromString(TEXT("\u62d6\u52a8\u5706\u5f62\u6309\u952e"));
 			}
 
 			PromptText->SetText(ActivePrompt);
@@ -636,22 +646,17 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 	{
 		if (!bExamArmed)
 		{
-			StatusText->SetText(FText::FromString(TEXT("Time limit: 20s")));
+			StatusText->SetText(FText::FromString(TEXT("\u9650\u65f6 20 \u79d2")));
 			StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 		}
 		else
 		{
 			const int32 RemainingWholeSeconds = FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds));
-			const FText Status = MistakeCount > 0
-				? FText::Format(FText::FromString(TEXT("Progress {0}/{1}  Misses {2}  {3}s left")),
-					FText::AsNumber(CurrentStep),
-					FText::AsNumber(StepCount),
-					FText::AsNumber(MistakeCount),
-					FText::AsNumber(RemainingWholeSeconds))
-				: FText::Format(FText::FromString(TEXT("Progress {0}/{1}  {2}s left")),
-					FText::AsNumber(CurrentStep),
-					FText::AsNumber(StepCount),
-					FText::AsNumber(RemainingWholeSeconds));
+			const FText Status = FText::Format(
+				FText::FromString(TEXT("\u8fdb\u5ea6 {0}/{1}  \u5269\u4f59 {2} \u79d2")),
+				FText::AsNumber(CurrentStep),
+				FText::AsNumber(StepCount),
+				FText::AsNumber(RemainingWholeSeconds));
 			StatusText->SetText(Status);
 
 			if (RemainingSeconds <= CampusLoop1CriticalSeconds)
@@ -679,6 +684,10 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 	{
 		StartExamButton->SetVisibility((bRunning && !bShowingOutcome && !bExamArmed) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		StartExamButton->SetIsEnabled(!bExamArmed);
+		if (StartExamButtonText)
+		{
+			StartExamButtonText->SetText(FText::FromString(bRetryMode ? TEXT("\u91cd\u65b0\u8003\u8bd5") : TEXT("\u5f00\u59cb\u8003\u8bd5")));
+		}
 	}
 }
 
