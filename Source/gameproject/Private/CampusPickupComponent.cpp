@@ -12,6 +12,14 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+
+namespace
+{
+const TCHAR* CampusPickupGetSoundPath = TEXT("/Game/Sound/get.get");
+constexpr float CampusPickupGetSoundVolume = 2.45f;
+}
 
 UCampusPickupComponent::UCampusPickupComponent()
 	: InteractionText(NSLOCTEXT("CampusHorror", "PickupInteractionText", "拾取"))
@@ -172,6 +180,10 @@ void UCampusPickupComponent::CompletePickup()
 		if (UCampusInventoryComponent* Inventory = Picker->FindComponentByClass<UCampusInventoryComponent>())
 		{
 			Inventory->AddItem(ItemId, Count);
+			if (USoundBase* GetSound = LoadObject<USoundBase>(nullptr, CampusPickupGetSoundPath))
+			{
+				UGameplayStatics::PlaySound2D(this, GetSound, CampusPickupGetSoundVolume);
+			}
 			OnPickedUp.Broadcast(Picker, ItemId);
 		}
 	}

@@ -14,6 +14,7 @@
 #include "CampusPickupComponent.h"
 #include "CampusVisionDetectorComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -42,6 +43,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 
@@ -148,12 +150,27 @@ const FVector CampusLoop2CabinetKeyScale(1.2f, 1.2f, 1.2f);
 constexpr float CampusLoop2PickupFloorZ = 2.0f;
 const TCHAR* CampusLoop2DoorLabels[] = { TEXT("Door_01_SM"), TEXT("Door_01_SM2") };
 const FName CampusLoop2HallwayLevelName(TEXT("/Game/zoulang"));
+const TCHAR* CampusLoop2CabinetDoorSoundPath = TEXT("/Game/Sound/doormetal.doormetal");
+const TCHAR* CampusLoop2BreakSoundPath = TEXT("/Game/Sound/break.break");
+const TCHAR* CampusLoop2EarringSoundPath = TEXT("/Game/Sound/earring.earring");
+const TCHAR* CampusLoop2LampFlashSoundPath = TEXT("/Game/Sound/flash.flash");
+constexpr float CampusLoop2LampFlashVolume = 0.62f;
+constexpr float CampusLoop2LampFlashChance = 0.45f;
+constexpr float CampusLoop2LampFlashMinInterval = 0.85f;
+constexpr float CampusLoop2EarringBaseVolume = 2.0f;
+constexpr float CampusLoop2EarringNearFullExtraVolume = 2.35f;
+constexpr float CampusLoop2EarringNearFullStartRatio = 0.55f;
+constexpr float CampusLoop2EarringDeathTailSeconds = 1.35f;
+constexpr float CampusLoop2EarringStopFadeOutSeconds = 0.35f;
+constexpr float CampusLoop2EarringResetFadeOutSeconds = 0.85f;
 const FLinearColor CampusLoop2LightColor(1.0f, 0.07f, 0.025f, 1.0f);
 constexpr float CampusLoop2LightIntensityMultiplier = 0.48f;
 const FLinearColor CampusLoop2AmbientColor(0.70f, 0.045f, 0.035f, 1.0f);
 const FLinearColor CampusLoop2PracticalLightColor(1.0f, 0.20f, 0.07f, 1.0f);
 const FLinearColor CampusLoop2DangerLightColor(1.0f, 0.04f, 0.015f, 1.0f);
 const FName CampusLoop2LampLightComponentName(TEXT("CampusLoop2LampFlickerLight"));
+const TCHAR* CampusLoop2LampOffMeshPath = TEXT("/Game/JapaneseSchool/JapaneseSchool/Meshes/Light/SM_Lamp_02.SM_Lamp_02");
+const FVector CampusLoop2LampOffMeshRelativeScale(1.125f, 2.04f, 1.26f);
 const FLinearColor CampusLoop2LampLightColor(1.0f, 0.16f, 0.055f, 1.0f);
 const FLinearColor CampusLoop2LampDangerRedColor(1.0f, 0.015f, 0.005f, 1.0f);
 constexpr float CampusLoop2LampLightIntensity = 2600.0f;
@@ -207,6 +224,26 @@ constexpr float CampusLoop3LightIntensityMultiplier = 0.92f;
 
 static FRotator CampusLoop2TeacherInitialRotation()
 {
+	return FRotator(0.0f, 90.0f, 0.0f);
+}
+
+static FRotator CampusLoop2LampOffMeshRelativeRotation(const FVector& LampLocation)
+{
+	if (LampLocation.X > 700.0f)
+	{
+		return FRotator(0.0f, 180.0f, 0.0f);
+	}
+
+	if (LampLocation.X < -350.0f)
+	{
+		return FRotator(0.0f, 0.0f, 0.0f);
+	}
+
+	if (LampLocation.Y < 100.0f)
+	{
+		return FRotator(0.0f, -90.0f, 0.0f);
+	}
+
 	return FRotator(0.0f, 90.0f, 0.0f);
 }
 
@@ -814,6 +851,8 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 		case ECampusLoopState::Loop1_Normal:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2EarringSound();
+			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
 			ResetPlayerToLoopStart();
 			World->GetTimerManager().SetTimerForNextTick(this, &UCampusLoop1RuntimeSubsystem::StartExam);
@@ -824,11 +863,14 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			EnsureLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
 			EnsureLoop2LampLights();
+			PlayLoop2BreakSound();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2EarringSound();
+			bLoop2BreakSoundPlayed = false;
 			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
 			RestoreGameInput();
@@ -846,19 +888,24 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 		case ECampusLoopState::Loop1_Normal:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2EarringSound();
+			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop2_StealthChase:
 			DisableLoop2TeacherVision();
+			StopLoop2EarringSound();
 			ApplyLoop2LightingPreset();
-			EnsureLoop2LampLights();
+			StopLoop2LampFlicker();
 			StartHallwayEscape();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2EarringSound();
+			bLoop2BreakSoundPlayed = false;
 			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
 			RestoreGameInput();
@@ -903,6 +950,7 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 	bTeacherCurrentlySeesPlayer = false;
 	TeacherSuspicion = 0.0f;
 	TeacherResetQueuedTime = 0.0f;
+	FadeOutLoop2EarringSound(CampusLoop2EarringResetFadeOutSeconds);
 	ResetLoop2StealthPickupState();
 
 	UWorld* World = GetWorld();
@@ -1354,6 +1402,15 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2LampLights()
 	TArray<AActor*> AllActors;
 	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
 	const TArray<FString> LampTokens = { FString(TEXT("Lamp")) };
+	if (!Loop2LampOffMesh)
+	{
+		Loop2LampOffMesh = LoadObject<UStaticMesh>(nullptr, CampusLoop2LampOffMeshPath);
+		if (!Loop2LampOffMesh)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 failed to load lamp off mesh: %s."), CampusLoop2LampOffMeshPath);
+		}
+	}
+
 	int32 AddedCount = 0;
 	for (AActor* Actor : AllActors)
 	{
@@ -1370,7 +1427,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2LampLights()
 			continue;
 		}
 
-		const UStaticMeshComponent* LampMeshComponent = Actor->FindComponentByClass<UStaticMeshComponent>();
+		UStaticMeshComponent* LampMeshComponent = Actor->FindComponentByClass<UStaticMeshComponent>();
 		const FVector LightLocation = (LampMeshComponent ? LampMeshComponent->Bounds.Origin : Actor->GetActorLocation()) + FVector(0.0f, 0.0f, CampusLoop2LampLightVerticalOffset);
 
 		USpotLightComponent* LampLightComponent = nullptr;
@@ -1410,12 +1467,26 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2LampLights()
 
 		FCampusLoop2LampLight LampLight;
 		LampLight.LampActor = Actor;
+		LampLight.LampMeshComponent = LampMeshComponent;
+		LampLight.OriginalMesh = LampMeshComponent ? LampMeshComponent->GetStaticMesh() : nullptr;
+		if (LampMeshComponent)
+		{
+			LampLight.OriginalMeshMobility = LampMeshComponent->Mobility;
+			LampLight.OriginalMeshRelativeLocation = LampMeshComponent->GetRelativeLocation();
+			LampLight.OriginalMeshRelativeRotation = LampMeshComponent->GetRelativeRotation();
+			LampLight.OriginalMeshRelativeScale = LampMeshComponent->GetRelativeScale3D();
+			LampLight.OriginalMeshBoundsOrigin = LampMeshComponent->Bounds.Origin;
+		}
 		LampLight.LightComponent = LampLightComponent;
 		LampLight.BaseIntensity = CampusLoop2LampLightIntensity;
 		const int32 LampIndex = Loop2LampLights.Num();
 		LampLight.Frequency = 1.15f + static_cast<float>((LampIndex * 37) % 9) * 0.21f;
 		LampLight.Phase = static_cast<float>((LampIndex * 53) % 17) * 0.37f;
 		LampLight.bDangerRed = LampIndex == 1 || LampIndex == 4;
+		if (LampMeshComponent && LampMeshComponent->Mobility != EComponentMobility::Movable)
+		{
+			LampMeshComponent->SetMobility(EComponentMobility::Movable);
+		}
 		LampLightComponent->SetLightColor(LampLight.bDangerRed ? CampusLoop2LampDangerRedColor : CampusLoop2LampLightColor);
 		Loop2LampLights.Add(LampLight);
 	}
@@ -1455,6 +1526,44 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2LampFlicker()
 		const float DropScale = DropWindow < 0.20f ? 0.0f : 1.0f;
 		const float IntensityScale = FMath::Clamp((0.44f + WarmPulse * 0.46f + NeedlePulse * 0.20f) * DropScale, CampusLoop2LampFlickerMinScale, CampusLoop2LampFlickerMaxScale);
 		LightComponent->SetIntensity(LampLight.BaseIntensity * IntensityScale);
+
+		UStaticMeshComponent* LampMeshComponent = LampLight.LampMeshComponent.Get();
+		UStaticMesh* OriginalMesh = LampLight.OriginalMesh.Get();
+		if (LampMeshComponent && Loop2LampOffMesh && OriginalMesh)
+		{
+			const bool bShouldUseOffMesh = IntensityScale <= KINDA_SMALL_NUMBER;
+			if (bShouldUseOffMesh != LampLight.bUsingOffMesh)
+			{
+				LampMeshComponent->SetStaticMesh(bShouldUseOffMesh ? Loop2LampOffMesh.Get() : OriginalMesh);
+				LampMeshComponent->SetRelativeLocation(LampLight.OriginalMeshRelativeLocation);
+				LampMeshComponent->SetRelativeRotation(bShouldUseOffMesh ? CampusLoop2LampOffMeshRelativeRotation(LampMeshComponent->GetComponentLocation()) : LampLight.OriginalMeshRelativeRotation);
+				LampMeshComponent->SetRelativeScale3D(bShouldUseOffMesh ? CampusLoop2LampOffMeshRelativeScale : LampLight.OriginalMeshRelativeScale);
+				if (bShouldUseOffMesh)
+				{
+					const float VerticalBoundsDelta = LampLight.OriginalMeshBoundsOrigin.Z - LampMeshComponent->Bounds.Origin.Z;
+					LampMeshComponent->AddWorldOffset(FVector(0.0f, 0.0f, VerticalBoundsDelta), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+				LampLight.bUsingOffMesh = bShouldUseOffMesh;
+				if (bShouldUseOffMesh && TimeSeconds - LampLight.LastFlashSoundTime >= CampusLoop2LampFlashMinInterval && FMath::FRand() <= CampusLoop2LampFlashChance)
+				{
+					if (!Loop2LampFlashSound)
+					{
+						Loop2LampFlashSound = LoadObject<USoundBase>(nullptr, CampusLoop2LampFlashSoundPath);
+						if (!Loop2LampFlashSound)
+						{
+							UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 failed to load lamp flash sound: %s."), CampusLoop2LampFlashSoundPath);
+						}
+					}
+
+					if (Loop2LampFlashSound)
+					{
+						const float PitchMultiplier = FMath::FRandRange(0.92f, 1.08f);
+						UGameplayStatics::PlaySoundAtLocation(World, Loop2LampFlashSound, LampMeshComponent->GetComponentLocation(), CampusLoop2LampFlashVolume, PitchMultiplier);
+						LampLight.LastFlashSoundTime = TimeSeconds;
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -1468,12 +1577,111 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2LampFlicker()
 
 	for (FCampusLoop2LampLight& LampLight : Loop2LampLights)
 	{
+		if (UStaticMeshComponent* LampMeshComponent = LampLight.LampMeshComponent.Get())
+		{
+			if (UStaticMesh* OriginalMesh = LampLight.OriginalMesh.Get())
+			{
+				LampMeshComponent->SetStaticMesh(OriginalMesh);
+			}
+			LampMeshComponent->SetRelativeLocation(LampLight.OriginalMeshRelativeLocation);
+			LampMeshComponent->SetRelativeRotation(LampLight.OriginalMeshRelativeRotation);
+			LampMeshComponent->SetRelativeScale3D(LampLight.OriginalMeshRelativeScale);
+			LampMeshComponent->SetMobility(LampLight.OriginalMeshMobility);
+		}
+
 		if (USpotLightComponent* LightComponent = LampLight.LightComponent.Get())
 		{
 			LightComponent->DestroyComponent();
 		}
 	}
 	Loop2LampLights.Reset();
+}
+
+void UCampusLoop1RuntimeSubsystem::PlayLoop2BreakSound()
+{
+	if (bLoop2BreakSoundPlayed)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!Loop2BreakSound)
+	{
+		Loop2BreakSound = LoadObject<USoundBase>(nullptr, CampusLoop2BreakSoundPath);
+		if (!Loop2BreakSound)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 failed to load break sound: %s."), CampusLoop2BreakSoundPath);
+			return;
+		}
+	}
+
+	UGameplayStatics::PlaySound2D(World, Loop2BreakSound);
+	bLoop2BreakSoundPlayed = true;
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateLoop2EarringSound()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!bTeacherCurrentlySeesPlayer || TeacherSuspicion <= KINDA_SMALL_NUMBER)
+	{
+		StopLoop2EarringSound();
+		return;
+	}
+
+	if (!Loop2EarringSound)
+	{
+		Loop2EarringSound = LoadObject<USoundBase>(nullptr, CampusLoop2EarringSoundPath);
+		if (!Loop2EarringSound)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 failed to load earring sound: %s."), CampusLoop2EarringSoundPath);
+			return;
+		}
+	}
+
+	const float SoundDuration = Loop2EarringSound->GetDuration();
+	if (SoundDuration <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const float SyncedSoundDuration = FMath::Max(0.1f, SoundDuration - CampusLoop2EarringDeathTailSeconds);
+	const float StartTime = FMath::Clamp(TeacherSuspicion, 0.0f, 1.0f) * SyncedSoundDuration;
+	const float PitchMultiplier = FMath::Max(0.1f, SyncedSoundDuration * CampusLoop2TeacherSuspicionGainPerSecond);
+	const float NearFullAlpha = FMath::Clamp((TeacherSuspicion - CampusLoop2EarringNearFullStartRatio) / (1.0f - CampusLoop2EarringNearFullStartRatio), 0.0f, 1.0f);
+	const float VolumeMultiplier = CampusLoop2EarringBaseVolume + FMath::SmoothStep(0.0f, 1.0f, NearFullAlpha) * CampusLoop2EarringNearFullExtraVolume;
+	if (!Loop2EarringAudioComponent || !Loop2EarringAudioComponent->IsValidLowLevel() || !Loop2EarringAudioComponent->IsPlaying())
+	{
+		Loop2EarringAudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2EarringSound, VolumeMultiplier, PitchMultiplier, StartTime, nullptr, false, false);
+	}
+	else
+	{
+		Loop2EarringAudioComponent->SetVolumeMultiplier(VolumeMultiplier);
+		Loop2EarringAudioComponent->SetPitchMultiplier(PitchMultiplier);
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::StopLoop2EarringSound()
+{
+	FadeOutLoop2EarringSound(CampusLoop2EarringStopFadeOutSeconds);
+}
+
+void UCampusLoop1RuntimeSubsystem::FadeOutLoop2EarringSound(float FadeOutDuration)
+{
+	if (Loop2EarringAudioComponent)
+	{
+		Loop2EarringAudioComponent->FadeOut(FMath::Max(0.0f, FadeOutDuration), 0.0f);
+		Loop2EarringAudioComponent = nullptr;
+	}
 }
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2VisionFog()
@@ -1683,7 +1891,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 
 		Loop2PasswordNoteActor = NoteMeshActor;
 		NoteMeshActor->Tags.AddUnique(FName(CampusLoop2PasswordNoteActorName));
-		NoteMeshActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
 		if (UStaticMeshComponent* MeshComponent = NoteMeshActor->GetStaticMeshComponent())
 		{
 			MeshComponent->SetMobility(EComponentMobility::Movable);
@@ -1691,6 +1898,11 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 			MeshComponent->SetCollisionProfileName(TEXT("BlockAll"));
 			MeshComponent->SetGenerateOverlapEvents(false);
 		}
+		NoteMeshActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
+	}
+	else if (UStaticMeshComponent* MeshComponent = Loop2PasswordNoteActor->FindComponentByClass<UStaticMeshComponent>())
+	{
+		MeshComponent->SetMobility(EComponentMobility::Movable);
 	}
 
 	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
@@ -1804,6 +2016,8 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2CabinetInteraction()
 		Loop2CabinetDoorComponent->BoundsOpenPivotSide = 1.0f;
 		Loop2CabinetDoorComponent->OpenTravelDelaySeconds = 0.55f;
 		Loop2CabinetDoorComponent->TravelLevelName = NAME_None;
+		Loop2CabinetDoorComponent->OpenSoundOverride = LoadObject<USoundBase>(nullptr, CampusLoop2CabinetDoorSoundPath);
+		Loop2CabinetDoorComponent->OpenSoundVolume = 1.45f;
 		Loop2CabinetDoorComponent->InteractionText = NSLOCTEXT("CampusHorror", "CabinetDoorOpenInteractionText", "打开柜门");
 		Loop2CabinetDoorComponent->LockedInteractionText = NSLOCTEXT("CampusHorror", "CabinetDoorNeedNoteInteractionText", "需要写有密码的纸条");
 		Loop2CabinetDoorComponent->OnDoorOpened.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened);
@@ -2198,6 +2412,8 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 
 void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 {
+	StopLoop2EarringSound();
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TeacherResetTimerHandle);
@@ -2385,11 +2601,13 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 	if (CurrentTime - TeacherVisionActivatedTime < CampusLoop2TeacherInitialGraceSeconds)
 	{
 		TeacherSuspicion = 0.0f;
+		StopLoop2EarringSound();
 		return;
 	}
 
 	const float ChangeRate = bTeacherCurrentlySeesPlayer ? CampusLoop2TeacherSuspicionGainPerSecond : -CampusLoop2TeacherSuspicionLossPerSecond;
 	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
+	UpdateLoop2EarringSound();
 	if (TeacherSuspicion < 1.0f)
 	{
 		return;

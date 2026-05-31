@@ -5,6 +5,7 @@
 #include "CampusDoorComponent.generated.h"
 
 class UCampusInteractableComponent;
+class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCampusDoorActorSignature, AActor*, InteractingActor);
 
@@ -55,6 +56,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
 	FName TravelLevelName;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door")
+	TObjectPtr<USoundBase> OpenSoundOverride;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Door", meta = (ClampMin = "0.0"))
+	float OpenSoundVolume;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Campus Horror|Door")
 	bool bIsOpen;
 
@@ -85,6 +92,7 @@ private:
 	void HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
 	void TravelToLevel();
+	void PlayDoorOpenSound();
 	bool HasRequiredItem(AActor* InteractingActor) const;
 	void RefreshInteractionText(AActor* InteractingActor = nullptr) const;
 	FVector ResolveOpenPivotLocalOffset() const;
@@ -92,6 +100,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusInteractableComponent> BoundInteractable;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> DoorOpenSound;
 
 	FVector ClosedOwnerLocation;
 	FRotator ClosedOwnerRotation;

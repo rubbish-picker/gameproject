@@ -8,7 +8,14 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
+
+namespace
+{
+const TCHAR* CampusDoorOpenSoundPath = TEXT("/Game/Sound/door.door");
+constexpr float CampusDoorOpenSoundVolume = 1.35f;
+}
 
 UCampusDoorComponent::UCampusDoorComponent()
 	: InteractionText(NSLOCTEXT("CampusHorror", "DoorInteractionText", "开门"))
@@ -24,6 +31,8 @@ UCampusDoorComponent::UCampusDoorComponent()
 	, OpenPivotLocalOffset(FVector::ZeroVector)
 	, OpenTravelDelaySeconds(0.75f)
 	, TravelLevelName(NAME_None)
+	, OpenSoundOverride(nullptr)
+	, OpenSoundVolume(CampusDoorOpenSoundVolume)
 	, bIsOpen(false)
 	, ClosedOwnerLocation(FVector::ZeroVector)
 	, CachedOpenPivotLocalOffset(FVector::ZeroVector)
@@ -100,6 +109,7 @@ bool UCampusDoorComponent::TryOpen(AActor* InteractingActor)
 	}
 
 	SetOpen(true);
+	PlayDoorOpenSound();
 	OnDoorOpened.Broadcast(InteractingActor);
 	return true;
 }
@@ -191,6 +201,33 @@ void UCampusDoorComponent::TravelToLevel()
 	{
 		UGameplayStatics::OpenLevel(this, TravelLevelName);
 	}
+}
+
+void UCampusDoorComponent::PlayDoorOpenSound()
+{
+	UWorld* World = GetWorld();
+	AActor* Owner = GetOwner();
+	if (!World || !Owner)
+	{
+		return;
+	}
+
+	USoundBase* SoundToPlay = OpenSoundOverride;
+	if (!SoundToPlay)
+	{
+		if (!DoorOpenSound)
+		{
+			DoorOpenSound = LoadObject<USoundBase>(nullptr, CampusDoorOpenSoundPath);
+			if (!DoorOpenSound)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Campus door failed to load open sound: %s."), CampusDoorOpenSoundPath);
+				return;
+			}
+		}
+		SoundToPlay = DoorOpenSound;
+	}
+
+	UGameplayStatics::PlaySoundAtLocation(World, SoundToPlay, Owner->GetActorLocation(), OpenSoundVolume);
 }
 
 bool UCampusDoorComponent::HasRequiredItem(AActor* InteractingActor) const

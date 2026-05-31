@@ -12,8 +12,10 @@ class UCampusInteractableComponent;
 class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
+class UAudioComponent;
 class ULightComponent;
 class UPointLightComponent;
+class USoundBase;
 class USkyLightComponent;
 class USpotLightComponent;
 class USceneComponent;
@@ -53,11 +55,20 @@ private:
 	struct FCampusLoop2LampLight
 	{
 		TWeakObjectPtr<AActor> LampActor;
+		TWeakObjectPtr<UStaticMeshComponent> LampMeshComponent;
+		TWeakObjectPtr<UStaticMesh> OriginalMesh;
 		TWeakObjectPtr<USpotLightComponent> LightComponent;
+		EComponentMobility::Type OriginalMeshMobility = EComponentMobility::Static;
+		FVector OriginalMeshRelativeLocation = FVector::ZeroVector;
+		FRotator OriginalMeshRelativeRotation = FRotator::ZeroRotator;
+		FVector OriginalMeshRelativeScale = FVector::OneVector;
+		FVector OriginalMeshBoundsOrigin = FVector::ZeroVector;
 		float BaseIntensity = 0.0f;
 		float Frequency = 1.0f;
 		float Phase = 0.0f;
+		float LastFlashSoundTime = -1000.0f;
 		bool bDangerRed = false;
+		bool bUsingOffMesh = false;
 	};
 
 	UFUNCTION()
@@ -102,6 +113,10 @@ private:
 	void SuppressLoop2BackgroundLighting();
 	void UpdateLoop2LampFlicker();
 	void StopLoop2LampFlicker();
+	void PlayLoop2BreakSound();
+	void UpdateLoop2EarringSound();
+	void StopLoop2EarringSound();
+	void FadeOutLoop2EarringSound(float FadeOutDuration);
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
@@ -189,6 +204,21 @@ private:
 	TObjectPtr<UPointLightComponent> Loop2CabinetHintLight;
 
 	UPROPERTY()
+	TObjectPtr<UStaticMesh> Loop2LampOffMesh;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2BreakSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2EarringSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2LampFlashSound;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Loop2EarringAudioComponent;
+
+	UPROPERTY()
 	FVector CachedPlayerStartLocation;
 
 	UPROPERTY()
@@ -230,6 +260,7 @@ private:
 	bool bTeacherPatrolMovingForward = true;
 	bool bTeacherCurrentlySeesPlayer = false;
 	bool bTeacherResetQueued = false;
+	bool bLoop2BreakSoundPlayed = false;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;
