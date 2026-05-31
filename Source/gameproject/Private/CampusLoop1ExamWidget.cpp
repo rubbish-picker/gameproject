@@ -28,6 +28,7 @@ constexpr float CampusLoop1DragPathThickness = 8.0f;
 constexpr float CampusLoop1DragTargetDiameter = 58.0f;
 constexpr float CampusLoop1DragTargetDotDiameter = 18.0f;
 constexpr float CampusLoop1DragTargetTolerance = 12.0f;
+constexpr float CampusLoop1CriticalSeconds = 5.0f;
 const TCHAR* CampusLoop1ExamTuningActorName = TEXT("Loop1ExamTuning");
 
 FSlateFontInfo CampusExamFont(int32 Size)
@@ -146,7 +147,7 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 	ExamPanel->SetContent(RootBox);
 
 	TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TitleText"));
-	TitleText->SetText(NSLOCTEXT("CampusHorror", "Loop1Title", "反应测试"));
+	TitleText->SetText(NSLOCTEXT("CampusHorror", "Loop1Title", "数学考试"));
 	TitleText->SetJustification(ETextJustify::Center);
 	TitleText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 	TitleText->SetFont(CampusExamFont(30));
@@ -173,6 +174,22 @@ TSharedRef<SWidget> UCampusLoop1ExamWidget::RebuildWidget()
 		StatusSlot->SetPadding(FMargin(24.0f, 8.0f, 24.0f, 0.0f));
 	}
 
+	StartExamButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("StartExamButton"));
+	StartExamButton->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleStartExamClicked);
+	StartExamButton->SetCursor(EMouseCursor::Hand);
+	if (UVerticalBoxSlot* ButtonSlot = RootBox->AddChildToVerticalBox(StartExamButton))
+	{
+		ButtonSlot->SetPadding(FMargin(160.0f, 14.0f, 160.0f, 0.0f));
+		ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	StartExamButtonText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StartExamButtonText"));
+	StartExamButtonText->SetJustification(ETextJustify::Center);
+	StartExamButtonText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	StartExamButtonText->SetFont(CampusExamFont(20));
+	StartExamButtonText->SetText(FText::FromString(TEXT("开始考试")));
+	StartExamButton->AddChild(StartExamButtonText);
+
 	ExamButtons.Reset();
 	ExamButtonVisuals.Reset();
 	ExamButtonHoldFills.Reset();
@@ -197,6 +214,7 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	CurrentStep = 0;
 	ExpectedButton = INDEX_NONE;
 	MistakeCount = 0;
+	bExamArmed = false;
 	PromptSequence.Reset();
 	for (int32 ButtonIndex = 0; ButtonIndex < ExamButtons.Num(); ++ButtonIndex)
 	{
@@ -222,13 +240,13 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	PreviewElapsedSeconds = 0.0f;
 	PreviewButtonIndex = INDEX_NONE;
 	ResetInteractionState();
+	SetActiveButton(INDEX_NONE);
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OutcomeTimerHandle);
 		World->GetTimerManager().ClearTimer(PromptTimerHandle);
 		World->GetTimerManager().ClearTimer(PromptPreviewTimerHandle);
 	}
-	ShowPromptPreview();
 	SetKeyboardFocus();
 	UpdateDisplay();
 }
@@ -256,6 +274,12 @@ void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		return;
 	}
 
+	if (!bExamArmed)
+	{
+		UpdateDisplay();
+		return;
+	}
+
 	RemainingSeconds -= InDeltaTime;
 	if (RemainingSeconds <= 0.0f)
 	{
@@ -273,6 +297,16 @@ void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 FReply UCampusLoop1ExamWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+void UCampusLoop1ExamWidget::HandleStartExamClicked()
+{
+	if (!bRunning || bExamArmed || bShowingOutcome)
+	{
+		return;
+	}
+
+	BeginPromptSequence();
 }
 
 void UCampusLoop1ExamWidget::HandleButtonOneClicked()
@@ -537,6 +571,15 @@ void UCampusLoop1ExamWidget::BroadcastExamFailed()
 	OnExamFailed.Broadcast();
 }
 
+void UCampusLoop1ExamWidget::BeginPromptSequence()
+{
+	bExamArmed = true;
+	RemainingSeconds = TimeLimitSeconds;
+	ShowPromptPreview();
+	SetKeyboardFocus();
+	UpdateDisplay();
+}
+
 void UCampusLoop1ExamWidget::UpdateDisplay()
 {
 	if (bShowingOutcome)
@@ -544,18 +587,24 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 		if (PromptText)
 		{
 			PromptText->SetText(bSucceeded
-				? NSLOCTEXT("CampusHorror", "Loop1CompletedPrompt", "铃声响起，灯管忽然爆裂")
-				: NSLOCTEXT("CampusHorror", "Loop1FailedPrompt", "收卷铃响，试卷还没有写完"));
+				? FText::FromString(TEXT("Exam complete"))
+				: FText::FromString(TEXT("Time is up")));
 		}
 		if (StatusText)
 		{
 			StatusText->SetText(bSucceeded
-				? NSLOCTEXT("CampusHorror", "Loop1CompletedStatus", "教室暗了下来")
-				: NSLOCTEXT("CampusHorror", "Loop1FailedStatus", "重新回到座位"));
+				? FText::FromString(TEXT("Room darkens"))
+				: FText::FromString(TEXT("Back to seat")));
+			StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 		}
 		if (TimeBar)
 		{
 			TimeBar->SetPercent(0.0f);
+		}
+		if (StartExamButton)
+		{
+			StartExamButton->SetVisibility(ESlateVisibility::Collapsed);
+			StartExamButton->SetIsEnabled(false);
 		}
 		SetActiveButton(INDEX_NONE);
 		return;
@@ -563,39 +612,73 @@ void UCampusLoop1ExamWidget::UpdateDisplay()
 
 	if (PromptText)
 	{
-		FText ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptClick", "点击圆形按键");
-		if (ActivePromptType == ECampusLoop1ExamPromptType::Hold)
+		if (!bExamArmed)
 		{
-			ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptHold", "长按圆形按键");
+			PromptText->SetText(FText::FromString(TEXT("Press start to begin")));
 		}
-		else if (ActivePromptType == ECampusLoop1ExamPromptType::Drag)
+		else
 		{
-			ActivePrompt = NSLOCTEXT("CampusHorror", "Loop1PromptDrag", "拖动圆形按键");
-		}
+			FText ActivePrompt = FText::FromString(TEXT("Click the circle"));
+			if (ActivePromptType == ECampusLoop1ExamPromptType::Hold)
+			{
+				ActivePrompt = FText::FromString(TEXT("Hold the circle"));
+			}
+			else if (ActivePromptType == ECampusLoop1ExamPromptType::Drag)
+			{
+				ActivePrompt = FText::FromString(TEXT("Drag the circle"));
+			}
 
-		PromptText->SetText(bPromptPreviewActive
-			? NSLOCTEXT("CampusHorror", "Loop1PromptPreview", "准备")
-			: (bWaitingForNextPrompt
-				? NSLOCTEXT("CampusHorror", "Loop1PromptWaiting", "等待下一个按键")
-				: ActivePrompt));
+			PromptText->SetText(ActivePrompt);
+		}
 	}
+
 	if (StatusText)
 	{
-		const FText Status = MistakeCount > 0
-			? FText::Format(NSLOCTEXT("CampusHorror", "Loop1StatusWithMistake", "进度 {0}/{1}  误点 {2}  剩余 {3}秒"),
-				FText::AsNumber(CurrentStep),
-				FText::AsNumber(StepCount),
-				FText::AsNumber(MistakeCount),
-				FText::AsNumber(FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds))))
-			: FText::Format(NSLOCTEXT("CampusHorror", "Loop1Status", "进度 {0}/{1}  剩余 {2}秒"),
-				FText::AsNumber(CurrentStep),
-				FText::AsNumber(StepCount),
-				FText::AsNumber(FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds))));
-		StatusText->SetText(Status);
+		if (!bExamArmed)
+		{
+			StatusText->SetText(FText::FromString(TEXT("Time limit: 20s")));
+			StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+		}
+		else
+		{
+			const int32 RemainingWholeSeconds = FMath::CeilToInt(FMath::Max(0.0f, RemainingSeconds));
+			const FText Status = MistakeCount > 0
+				? FText::Format(FText::FromString(TEXT("Progress {0}/{1}  Misses {2}  {3}s left")),
+					FText::AsNumber(CurrentStep),
+					FText::AsNumber(StepCount),
+					FText::AsNumber(MistakeCount),
+					FText::AsNumber(RemainingWholeSeconds))
+				: FText::Format(FText::FromString(TEXT("Progress {0}/{1}  {2}s left")),
+					FText::AsNumber(CurrentStep),
+					FText::AsNumber(StepCount),
+					FText::AsNumber(RemainingWholeSeconds));
+			StatusText->SetText(Status);
+
+			if (RemainingSeconds <= CampusLoop1CriticalSeconds)
+			{
+				const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld() ? GetWorld()->GetTimeSeconds() * 11.0f : 0.0f);
+				StatusText->SetColorAndOpacity(FSlateColor(FLinearColor(
+					1.0f,
+					0.25f + 0.55f * Pulse,
+					0.25f + 0.35f * Pulse,
+					1.0f)));
+			}
+			else
+			{
+				StatusText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+			}
+		}
 	}
+
 	if (TimeBar)
 	{
-		TimeBar->SetPercent(TimeLimitSeconds > 0.0f ? RemainingSeconds / TimeLimitSeconds : 0.0f);
+		TimeBar->SetPercent(bExamArmed && TimeLimitSeconds > 0.0f ? RemainingSeconds / TimeLimitSeconds : 1.0f);
+	}
+
+	if (StartExamButton)
+	{
+		StartExamButton->SetVisibility((bRunning && !bShowingOutcome && !bExamArmed) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		StartExamButton->SetIsEnabled(!bExamArmed);
 	}
 }
 

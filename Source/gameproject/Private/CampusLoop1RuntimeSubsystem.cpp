@@ -120,14 +120,17 @@ static bool CampusShouldUseLoop2TeacherSideScreenshot()
 }
 
 constexpr int32 CampusLoop1StepCount = 10;
-constexpr float CampusLoop1TimeLimitSeconds = 40.0f;
+constexpr float CampusLoop1TimeLimitSeconds = 20.0f;
 const TCHAR* CampusLoop1SpawnMarkerName = TEXT("Loop1SpawnHelper");
 const TCHAR* CampusLoop1DeskLookMarkerName = TEXT("Loop1DeskLookHelper");
+const TCHAR* CampusLoop1ExamEntryMarkerName = TEXT("Loop1ExamEntryHelper");
+const TCHAR* CampusLoop1ExamEntryActorName = TEXT("Loop1ExamEntryActor");
 const TCHAR* CampusLoop2SpawnMarkerName = TEXT("Loop2SpawnHelper");
 const TCHAR* CampusLoop2DeskLookMarkerName = TEXT("Loop2LookHelper");
 const TCHAR* CampusLoop1OverheadCameraName = TEXT("Loop1OverheadCamera");
 const TCHAR* CampusLoop1RuntimeExamTuningActorName = TEXT("Loop1ExamTuning");
 const FVector CampusLoop1StartLocation(290.0f, 160.0f, 92.0f);
+const FVector CampusLoop1ExamEntryLocation(430.0f, 30.0f, 92.0f);
 const FVector CampusLoop1DeskFocus(350.0f, 160.0f, 115.0f);
 const FVector CampusLoop1SeatedLocation(290.0f, 160.0f, 92.0f);
 const FVector CampusLoop1AfterExamLocation(290.0f, 160.0f, 92.0f);
@@ -690,7 +693,7 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	if (Pawn)
 	{
-		const FVector SeatedFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1SpawnMarkerName, CampusLoop1SeatedLocation);
+		const FVector SeatedFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop1ExamEntryMarkerName, CampusLoop1ExamEntryLocation);
 		const FVector SeatedLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, SeatedFootPoint);
 		const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop1DeskLookMarkerName, CampusLoop1DeskFocus);
 		const FRotator BodyRotation = CampusRuntimeLookAtYaw(SeatedLocation, DeskFocusLocation);
@@ -710,6 +713,8 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 		UE_LOG(LogTemp, Log, TEXT("Campus Loop1 seated player at %s body=%s view=%s desk=%s."),
 			*SeatedLocation.ToString(), *BodyRotation.ToString(), *ViewRotation.ToString(), *DeskFocusLocation.ToString());
 	}
+
+	DisableLoop1ExamEntryInteraction();
 
 	if (ActiveWidget)
 	{
@@ -739,6 +744,8 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 
 void UCampusLoop1RuntimeSubsystem::HandleExamCompleted()
 {
+	DisableLoop1ExamEntryInteraction();
+
 	if (ActiveWidget)
 	{
 		ActiveWidget->RemoveFromParent();
@@ -785,7 +792,6 @@ void UCampusLoop1RuntimeSubsystem::HandleExamFailed()
 		ActiveWidget = nullptr;
 	}
 
-	ResetPlayerToLoopStart();
 	StartExam();
 }
 
@@ -855,10 +861,12 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
 			ResetPlayerToLoopStart();
-			World->GetTimerManager().SetTimerForNextTick(this, &UCampusLoop1RuntimeSubsystem::StartExam);
+			RestoreGameInput();
+			EnsureLoop1ExamEntryInteraction();
 			break;
 		case ECampusLoopState::Loop2_StealthChase:
 			StopActiveChaser();
+			DisableLoop1ExamEntryInteraction();
 			EnsureLoop2Actors();
 			EnsureLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
@@ -868,6 +876,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
 			StopActiveChaser();
+			DisableLoop1ExamEntryInteraction();
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
 			bLoop2BreakSoundPlayed = false;
@@ -914,6 +923,118 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			break;
 		}
 	}
+}
+
+void UCampusLoop1RuntimeSubsystem::EnsureLoop1ExamEntryInteraction()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	UGameInstance* GameInstance = World->GetGameInstance();
+	UCampusLoopStateSubsystem* LoopSubsystem = GameInstance ? GameInstance->GetSubsystem<UCampusLoopStateSubsystem>() : nullptr;
+	if (!LoopSubsystem || !LoopSubsystem->IsInLoopState(ECampusLoopState::Loop1_Normal))
+	{
+		return;
+	}
+
+	if (!Loop1ExamEntryActor)
+	{
+		Loop1ExamEntryActor = FindActorByName(World, CampusLoop1ExamEntryActorName);
+	}
+
+	if (!Loop1ExamEntryActor)
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Name = FName(CampusLoop1ExamEntryActorName);
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Loop1ExamEntryActor = World->SpawnActor<AActor>(AActor::StaticClass(), ResolveLoop1MarkerLocation(World, CampusLoop1ExamEntryMarkerName, CampusLoop1ExamEntryLocation), FRotator::ZeroRotator, SpawnParameters);
+	}
+
+	if (!Loop1ExamEntryActor)
+	{
+		return;
+	}
+
+	UBoxComponent* InteractionBox = Loop1ExamEntryActor->FindComponentByClass<UBoxComponent>();
+	if (!InteractionBox)
+	{
+		InteractionBox = NewObject<UBoxComponent>(Loop1ExamEntryActor, TEXT("Loop1ExamEntryBox"));
+		if (InteractionBox)
+		{
+			InteractionBox->RegisterComponent();
+			Loop1ExamEntryActor->AddInstanceComponent(InteractionBox);
+			Loop1ExamEntryActor->SetRootComponent(InteractionBox);
+		}
+	}
+
+	if (InteractionBox)
+	{
+		InteractionBox->SetMobility(EComponentMobility::Movable);
+		InteractionBox->SetBoxExtent(FVector(55.0f, 45.0f, 70.0f));
+		InteractionBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
+		InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+		InteractionBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		InteractionBox->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+		InteractionBox->SetHiddenInGame(true);
+	}
+
+	const FVector EntryLocation = ResolveLoop1MarkerLocation(World, CampusLoop1ExamEntryMarkerName, CampusLoop1ExamEntryLocation);
+	Loop1ExamEntryActor->SetActorLocation(EntryLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	Loop1ExamEntryActor->SetActorHiddenInGame(true);
+	Loop1ExamEntryActor->SetActorEnableCollision(true);
+	Loop1ExamEntryActor->Tags.AddUnique(FName(CampusLoop1ExamEntryActorName));
+
+	Loop1ExamEntryInteractable = Loop1ExamEntryActor->FindComponentByClass<UCampusInteractableComponent>();
+	if (!Loop1ExamEntryInteractable)
+	{
+		Loop1ExamEntryInteractable = NewObject<UCampusInteractableComponent>(Loop1ExamEntryActor, TEXT("Loop1ExamEntryInteractable"));
+		if (Loop1ExamEntryInteractable)
+		{
+			Loop1ExamEntryInteractable->RegisterComponent();
+			Loop1ExamEntryActor->AddInstanceComponent(Loop1ExamEntryInteractable);
+		}
+	}
+
+	if (Loop1ExamEntryInteractable)
+	{
+		Loop1ExamEntryInteractable->OnInteracted.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted);
+		Loop1ExamEntryInteractable->OnInteracted.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted);
+		Loop1ExamEntryInteractable->InteractionText = NSLOCTEXT("CampusHorror", "Loop1ExamEntryInteractionText", "Start exam");
+		Loop1ExamEntryInteractable->bCanInteract = ActiveWidget == nullptr;
+		Loop1ExamEntryInteractable->bRestrictToLoopState = true;
+		Loop1ExamEntryInteractable->RequiredLoopState = ECampusLoopState::Loop1_Normal;
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::DisableLoop1ExamEntryInteraction()
+{
+	if (Loop1ExamEntryInteractable)
+	{
+		Loop1ExamEntryInteractable->bCanInteract = false;
+		Loop1ExamEntryInteractable->InteractionText = FText::GetEmpty();
+	}
+
+	if (Loop1ExamEntryActor)
+	{
+		Loop1ExamEntryActor->SetActorEnableCollision(false);
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
+{
+	(void)InteractingActor;
+	(void)Interactable;
+
+	if (ActiveWidget)
+	{
+		return;
+	}
+
+	StartExam();
 }
 
 void UCampusLoop1RuntimeSubsystem::ResetPlayerToLoopStart() const
@@ -1134,8 +1255,6 @@ void UCampusLoop1RuntimeSubsystem::RestoreBaseLighting()
 	{
 		return;
 	}
-
-	StopLoop2LampFlicker();
 
 	if (Loop2VisionFog)
 	{
@@ -1866,12 +1985,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 	}
 
 	Loop2PasswordNoteActor = FindLoop2PasswordNoteActor();
-	const bool bUsingPlacedPasswordNote = Loop2PasswordNoteActor != nullptr;
-	if (bUsingPlacedPasswordNote && !bHasLoop2PasswordNoteInitialTransform)
-	{
-		Loop2PasswordNoteInitialTransform = Loop2PasswordNoteActor->GetActorTransform();
-		bHasLoop2PasswordNoteInitialTransform = true;
-	}
 	if (!Loop2PasswordNoteActor)
 	{
 		UWorld* World = GetWorld();
@@ -1882,6 +1995,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 		}
 
 		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Name = FName(CampusLoop2PasswordNoteActorName);
 		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AStaticMeshActor* NoteMeshActor = World->SpawnActor<AStaticMeshActor>(CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, SpawnParameters);
 		if (!NoteMeshActor)
@@ -1907,10 +2021,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 
 	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
 	Loop2PasswordNoteActor->SetActorEnableCollision(true);
-	if (!bUsingPlacedPasswordNote)
-	{
-		PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
-	}
+	PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
 
 	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
 	if (!Loop2PasswordNoteInteractable)
@@ -2050,11 +2161,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 {
 	Loop2PlacedKeyActor = FindLoop2PlacedKeyActor();
 	const bool bUsingPlacedArtKey = Loop2PlacedKeyActor != nullptr;
-	if (bUsingPlacedArtKey && !bHasLoop2PlacedKeyInitialTransform)
-	{
-		Loop2PlacedKeyInitialTransform = Loop2PlacedKeyActor->GetActorTransform();
-		bHasLoop2PlacedKeyInitialTransform = true;
-	}
 	if (!Loop2PlacedKeyActor)
 	{
 		if (UStaticMesh* KeyMesh = LoadObject<UStaticMesh>(nullptr, CampusLoop2PlacedKeyMeshPath))
@@ -3579,11 +3685,6 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PlacedKeyActor() const
 
 		const FString ActorName = Actor->GetName();
 		const FString ActorLabel = Actor->GetActorNameOrLabel();
-		if (Actor->Tags.Contains(FName(CampusLoop2RuntimePlacedKeyActorName)))
-		{
-			return Actor;
-		}
-
 		if (ActorName.Equals(CampusLoop2RuntimePlacedKeyActorName, ESearchCase::IgnoreCase) || ActorLabel.Equals(CampusLoop2RuntimePlacedKeyActorName, ESearchCase::IgnoreCase))
 		{
 			return Actor;
@@ -3619,6 +3720,7 @@ AActor* UCampusLoop1RuntimeSubsystem::SpawnLoop2PlacedKeyActor(UStaticMesh* KeyM
 	}
 
 	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Name = FName(CampusLoop2RuntimePlacedKeyActorName);
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AStaticMeshActor* KeyActor = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, SpawnParameters);
 	if (!KeyActor)
@@ -3682,11 +3784,6 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PasswordNoteActor() const
 		if (!Actor)
 		{
 			continue;
-		}
-
-		if (Actor->Tags.Contains(FName(CampusLoop2PasswordNoteActorName)))
-		{
-			return Actor;
 		}
 
 		if (Actor->GetName().Equals(CampusLoop2PasswordNoteActorName) || Actor->GetActorNameOrLabel().Equals(CampusLoop2PasswordNoteActorName))

@@ -113,6 +113,9 @@ private:
 	UFUNCTION()
 	void HandleButtonReleased();
 
+	UFUNCTION()
+	void HandleStartExamClicked();
+
 	void HandleAnswer(int32 ButtonIndex);
 	void HandleButtonPressed(int32 ButtonIndex);
 	void CompleteCurrentPrompt();
@@ -121,6 +124,7 @@ private:
 	void FailExam();
 	void BroadcastExamCompleted();
 	void BroadcastExamFailed();
+	void BeginPromptSequence();
 	void UpdateDisplay();
 	void ScheduleNextPrompt();
 	void ShowPromptPreview();
@@ -173,6 +177,12 @@ private:
 	TObjectPtr<UProgressBar> TimeBar;
 
 	UPROPERTY()
+	TObjectPtr<UButton> StartExamButton;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> StartExamButtonText;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UOverlay>> ExamButtonRoots;
 
 	UPROPERTY()
@@ -223,6 +233,7 @@ private:
 	bool bPromptPreviewActive = false;
 	bool bHoldActive = false;
 	bool bDragActive = false;
+	bool bExamArmed = false;
 	FTimerHandle OutcomeTimerHandle;
 	FTimerHandle PromptTimerHandle;
 	FTimerHandle PromptPreviewTimerHandle;

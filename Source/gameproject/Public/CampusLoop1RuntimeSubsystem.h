@@ -95,6 +95,9 @@ private:
 	UFUNCTION()
 	void HandleLoop2CabinetOpened(AActor* InteractingActor);
 
+	UFUNCTION()
+	void HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
+
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
@@ -122,6 +125,8 @@ private:
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
+	void EnsureLoop1ExamEntryInteraction();
+	void DisableLoop1ExamEntryInteraction();
 	void EnsureLoop2Actors();
 	void EnsureLoop2PasswordNoteInteraction();
 	void EnsureLoop2CabinetInteraction();
@@ -154,6 +159,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
+
+	UPROPERTY()
+	TObjectPtr<AActor> Loop1ExamEntryActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> Loop1ExamEntryInteractable;
 
 	UPROPERTY()
 	TObjectPtr<ACampusChaserCharacter> ActiveChaser;
