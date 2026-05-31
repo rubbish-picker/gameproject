@@ -153,6 +153,17 @@ constexpr float CampusLoop2LightIntensityMultiplier = 0.48f;
 const FLinearColor CampusLoop2AmbientColor(0.70f, 0.045f, 0.035f, 1.0f);
 const FLinearColor CampusLoop2PracticalLightColor(1.0f, 0.20f, 0.07f, 1.0f);
 const FLinearColor CampusLoop2DangerLightColor(1.0f, 0.04f, 0.015f, 1.0f);
+const FName CampusLoop2LampLightComponentName(TEXT("CampusLoop2LampFlickerLight"));
+const FLinearColor CampusLoop2LampLightColor(1.0f, 0.16f, 0.055f, 1.0f);
+const FLinearColor CampusLoop2LampDangerRedColor(1.0f, 0.015f, 0.005f, 1.0f);
+constexpr float CampusLoop2LampLightIntensity = 2600.0f;
+constexpr float CampusLoop2LampLightRadius = 460.0f;
+constexpr float CampusLoop2LampLightVerticalOffset = -35.0f;
+constexpr float CampusLoop2LampSpotInnerAngle = 34.0f;
+constexpr float CampusLoop2LampSpotOuterAngle = 72.0f;
+constexpr float CampusLoop2LampFlickerInterval = 0.045f;
+constexpr float CampusLoop2LampFlickerMinScale = 0.0f;
+constexpr float CampusLoop2LampFlickerMaxScale = 1.0f;
 const FName CampusTraversalCollisionComponentName(TEXT("CampusTraversalCollision"));
 const FName CampusLoop2VisionFogActorName(TEXT("CampusLoop2VisionFog"));
 const TCHAR* CampusLoop2TeacherActorName = TEXT("Loop2TeacherActor");
@@ -812,11 +823,13 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			EnsureLoop2Actors();
 			EnsureLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
+			EnsureLoop2LampLights();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
 			RestoreGameInput();
 			break;
@@ -839,12 +852,14 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 		case ECampusLoopState::Loop2_StealthChase:
 			DisableLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
+			EnsureLoop2LampLights();
 			StartHallwayEscape();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
+			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
 			RestoreGameInput();
 			break;
@@ -1072,6 +1087,8 @@ void UCampusLoop1RuntimeSubsystem::RestoreBaseLighting()
 		return;
 	}
 
+	StopLoop2LampFlicker();
+
 	if (Loop2VisionFog)
 	{
 		Loop2VisionFog->Destroy();
@@ -1260,6 +1277,203 @@ void UCampusLoop1RuntimeSubsystem::ApplyLoop2LightingPreset()
 	}
 
 	EnsureLoop2VisionFog();
+}
+
+bool UCampusLoop1RuntimeSubsystem::ShouldKeepLoop2Light(const ULightComponent* LightComponent) const
+{
+	if (!LightComponent)
+	{
+		return false;
+	}
+
+	return LightComponent == LoopTeacherVisionBeam
+		|| LightComponent == Loop2CabinetHintLight
+		|| LightComponent->GetFName() == CampusLoop2LampLightComponentName;
+}
+
+void UCampusLoop1RuntimeSubsystem::SuppressLoop2BackgroundLighting()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		TArray<USkyLightComponent*> SkyLightComponents;
+		Actor->GetComponents<USkyLightComponent>(SkyLightComponents);
+		for (USkyLightComponent* SkyLightComponent : SkyLightComponents)
+		{
+			if (!SkyLightComponent)
+			{
+				continue;
+			}
+
+			CacheSkyLightState(SkyLightComponent);
+			SkyLightComponent->SetMobility(EComponentMobility::Movable);
+			SkyLightComponent->SetIntensity(0.2f);
+		}
+
+		TArray<ULightComponent*> LightComponents;
+		Actor->GetComponents<ULightComponent>(LightComponents);
+		for (ULightComponent* LightComponent : LightComponents)
+		{
+			if (!LightComponent || ShouldKeepLoop2Light(LightComponent))
+			{
+				continue;
+			}
+
+			CacheLightState(LightComponent);
+			LightComponent->SetMobility(EComponentMobility::Movable);
+			LightComponent->SetIntensity(0.0f);
+		}
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::EnsureLoop2LampLights()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	Loop2LampLights.RemoveAll([](const FCampusLoop2LampLight& LampLight)
+	{
+		return !LampLight.LampActor.IsValid() || !LampLight.LightComponent.IsValid();
+	});
+
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	const TArray<FString> LampTokens = { FString(TEXT("Lamp")) };
+	int32 AddedCount = 0;
+	for (AActor* Actor : AllActors)
+	{
+		if (!CampusActorMatchesAnyToken(Actor, LampTokens))
+		{
+			continue;
+		}
+
+		if (Loop2LampLights.ContainsByPredicate([Actor](const FCampusLoop2LampLight& LampLight)
+		{
+			return LampLight.LampActor.Get() == Actor;
+		}))
+		{
+			continue;
+		}
+
+		const UStaticMeshComponent* LampMeshComponent = Actor->FindComponentByClass<UStaticMeshComponent>();
+		const FVector LightLocation = (LampMeshComponent ? LampMeshComponent->Bounds.Origin : Actor->GetActorLocation()) + FVector(0.0f, 0.0f, CampusLoop2LampLightVerticalOffset);
+
+		USpotLightComponent* LampLightComponent = nullptr;
+		TArray<USpotLightComponent*> SpotLightComponents;
+		Actor->GetComponents<USpotLightComponent>(SpotLightComponents);
+		for (USpotLightComponent* ExistingSpotLight : SpotLightComponents)
+		{
+			if (ExistingSpotLight && ExistingSpotLight->GetFName() == CampusLoop2LampLightComponentName)
+			{
+				LampLightComponent = ExistingSpotLight;
+				break;
+			}
+		}
+
+		if (!LampLightComponent)
+		{
+			LampLightComponent = NewObject<USpotLightComponent>(Actor, CampusLoop2LampLightComponentName);
+			if (!LampLightComponent)
+			{
+				continue;
+			}
+
+			LampLightComponent->SetMobility(EComponentMobility::Movable);
+			LampLightComponent->SetupAttachment(Actor->GetRootComponent());
+			LampLightComponent->SetIntensity(CampusLoop2LampLightIntensity);
+			LampLightComponent->SetAttenuationRadius(CampusLoop2LampLightRadius);
+			LampLightComponent->SetInnerConeAngle(CampusLoop2LampSpotInnerAngle);
+			LampLightComponent->SetOuterConeAngle(CampusLoop2LampSpotOuterAngle);
+			LampLightComponent->SetCastShadows(false);
+			LampLightComponent->RegisterComponent();
+			Actor->AddInstanceComponent(LampLightComponent);
+			++AddedCount;
+		}
+
+		LampLightComponent->SetWorldLocationAndRotation(LightLocation, FRotator(-90.0f, 0.0f, 0.0f));
+		LampLightComponent->SetVisibility(true, true);
+
+		FCampusLoop2LampLight LampLight;
+		LampLight.LampActor = Actor;
+		LampLight.LightComponent = LampLightComponent;
+		LampLight.BaseIntensity = CampusLoop2LampLightIntensity;
+		const int32 LampIndex = Loop2LampLights.Num();
+		LampLight.Frequency = 1.15f + static_cast<float>((LampIndex * 37) % 9) * 0.21f;
+		LampLight.Phase = static_cast<float>((LampIndex * 53) % 17) * 0.37f;
+		LampLight.bDangerRed = LampIndex == 1 || LampIndex == 4;
+		LampLightComponent->SetLightColor(LampLight.bDangerRed ? CampusLoop2LampDangerRedColor : CampusLoop2LampLightColor);
+		Loop2LampLights.Add(LampLight);
+	}
+
+	SuppressLoop2BackgroundLighting();
+
+	if (Loop2LampLights.Num() > 0)
+	{
+		World->GetTimerManager().SetTimer(Loop2LampFlickerTimerHandle, this, &UCampusLoop1RuntimeSubsystem::UpdateLoop2LampFlicker, CampusLoop2LampFlickerInterval, true);
+		UpdateLoop2LampFlicker();
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("Campus Loop2 lamp lights active count=%d added=%d."), Loop2LampLights.Num(), AddedCount);
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateLoop2LampFlicker()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float TimeSeconds = World->GetTimeSeconds();
+	for (FCampusLoop2LampLight& LampLight : Loop2LampLights)
+	{
+		USpotLightComponent* LightComponent = LampLight.LightComponent.Get();
+		if (!LightComponent)
+		{
+			continue;
+		}
+
+		const float T = TimeSeconds * LampLight.Frequency + LampLight.Phase;
+		const float WarmPulse = 0.5f + 0.5f * FMath::Sin(T * TWO_PI);
+		const float NeedlePulse = 0.5f + 0.5f * FMath::Sin((T * 2.73f + LampLight.Phase) * TWO_PI);
+		const float DropWindow = FMath::Frac(T * 0.67f);
+		const float DropScale = DropWindow < 0.20f ? 0.0f : 1.0f;
+		const float IntensityScale = FMath::Clamp((0.44f + WarmPulse * 0.46f + NeedlePulse * 0.20f) * DropScale, CampusLoop2LampFlickerMinScale, CampusLoop2LampFlickerMaxScale);
+		LightComponent->SetIntensity(LampLight.BaseIntensity * IntensityScale);
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::StopLoop2LampFlicker()
+{
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(Loop2LampFlickerTimerHandle);
+	}
+
+	for (FCampusLoop2LampLight& LampLight : Loop2LampLights)
+	{
+		if (USpotLightComponent* LightComponent = LampLight.LightComponent.Get())
+		{
+			LightComponent->DestroyComponent();
+		}
+	}
+	Loop2LampLights.Reset();
 }
 
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2VisionFog()

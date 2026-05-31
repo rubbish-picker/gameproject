@@ -50,6 +50,16 @@ private:
 		EComponentMobility::Type Mobility = EComponentMobility::Static;
 	};
 
+	struct FCampusLoop2LampLight
+	{
+		TWeakObjectPtr<AActor> LampActor;
+		TWeakObjectPtr<USpotLightComponent> LightComponent;
+		float BaseIntensity = 0.0f;
+		float Frequency = 1.0f;
+		float Phase = 0.0f;
+		bool bDangerRed = false;
+	};
+
 	UFUNCTION()
 	void StartExam();
 
@@ -87,6 +97,11 @@ private:
 	void RestoreBaseLighting();
 	void ApplyLightingPreset(const FLinearColor& LightColor, float IntensityMultiplier);
 	void ApplyLoop2LightingPreset();
+	void EnsureLoop2LampLights();
+	bool ShouldKeepLoop2Light(const ULightComponent* LightComponent) const;
+	void SuppressLoop2BackgroundLighting();
+	void UpdateLoop2LampFlicker();
+	void StopLoop2LampFlicker();
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
@@ -184,10 +199,12 @@ private:
 
 	TMap<TWeakObjectPtr<ULightComponent>, FCampusCachedLightState> CachedLightStates;
 	TMap<TWeakObjectPtr<USkyLightComponent>, FCampusCachedSkyLightState> CachedSkyLightStates;
+	TArray<FCampusLoop2LampLight> Loop2LampLights;
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
+	FTimerHandle Loop2LampFlickerTimerHandle;
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
 	float TeacherVisionActivatedTime = 0.0f;
 	float TeacherSuspicion = 0.0f;
