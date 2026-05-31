@@ -207,7 +207,7 @@ const FRotator CampusLoop2TeacherVisionBeamRelativeRotation(0.0f, 0.0f, 0.0f);
 constexpr float CampusLoop2TeacherFaceVisionForwardOffset = 0.0f;
 constexpr float CampusLoop2TeacherDetectionDistance = 1800.0f;
 constexpr float CampusLoop2TeacherHorizontalAngle = 55.0f;
-constexpr float CampusLoop2TeacherVerticalAngle = 52.0f;
+constexpr float CampusLoop2TeacherVerticalAngle = CampusLoop2TeacherHorizontalAngle;
 constexpr float CampusLoop2TeacherEyeHeightOffset = 152.0f;
 constexpr float CampusLoop2TeacherDetectionInterval = 0.08f;
 constexpr float CampusLoop2TeacherCapsuleRadius = 28.0f;

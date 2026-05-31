@@ -379,9 +379,29 @@ void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor
 		{
 			const FVector ActorLocation = TargetPawn->GetActorLocation();
 			const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+			const float Radius = Capsule->GetScaledCapsuleRadius();
 			const ACharacter* TargetCharacter = Cast<ACharacter>(TargetPawn);
 			const float HeightAlpha = TargetCharacter && TargetCharacter->bIsCrouched ? CrouchedBodySampleHeightAlpha : 0.35f;
 			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, FMath::Clamp(HalfHeight * HeightAlpha, 18.0f, 65.0f)));
+
+			const float LowerZ = -HalfHeight * 0.45f;
+			const float MidZ = 0.0f;
+			const float UpperZ = HalfHeight * 0.55f;
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, LowerZ));
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, MidZ));
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, UpperZ));
+
+			const FVector VisionRight = VisionOriginComponent
+				? VisionOriginComponent->GetRightVector().GetSafeNormal()
+				: (GetOwner() ? GetOwner()->GetActorRightVector().GetSafeNormal() : FVector::ZeroVector);
+			constexpr float SideSampleRadiusAlpha = 0.65f;
+			const float SideOffset = Radius * SideSampleRadiusAlpha;
+			if (!VisionRight.IsNearlyZero() && SideOffset > KINDA_SMALL_NUMBER)
+			{
+				const FVector MidHeightOffset(0.0f, 0.0f, MidZ);
+				OutSamplePoints.Add(ActorLocation + MidHeightOffset + VisionRight * SideOffset);
+				OutSamplePoints.Add(ActorLocation + MidHeightOffset - VisionRight * SideOffset);
+			}
 			return;
 		}
 	}
