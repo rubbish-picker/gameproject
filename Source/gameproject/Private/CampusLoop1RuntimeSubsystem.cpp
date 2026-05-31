@@ -37,6 +37,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -244,7 +245,7 @@ constexpr float CampusLoop3LightIntensityMultiplier = 0.92f;
 TWeakObjectPtr<UAudioComponent> CampusLoop2PersistentBgmLayer1Audio;
 TWeakObjectPtr<UAudioComponent> CampusLoop2PersistentBgmLayer2Audio;
 TWeakObjectPtr<UAudioComponent> CampusLoop2PersistentBgmLayer3Audio;
-float CampusLoop2PersistentBgmLoopStartTime = 0.0f;
+double CampusLoop2PersistentBgmLoopStartTime = 0.0;
 float CampusLoop2PersistentBgmLoopDuration = 0.0f;
 
 static FRotator CampusLoop2TeacherInitialRotation()
@@ -1962,6 +1963,14 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 			Layer2Wave->bLooping = false;
 		}
 	}
+	if (!Loop2BgmLayer3Sound)
+	{
+		Loop2BgmLayer3Sound = LoadObject<USoundBase>(nullptr, CampusLoop2BgmLayer3SoundPath);
+		if (USoundWave* Layer3Wave = Cast<USoundWave>(Loop2BgmLayer3Sound))
+		{
+			Layer3Wave->bLooping = false;
+		}
+	}
 	if (Loop2BgmLayer1AudioComponent == nullptr && CampusLoop2PersistentBgmLayer1Audio.IsValid())
 	{
 		Loop2BgmLayer1AudioComponent = CampusLoop2PersistentBgmLayer1Audio.Get();
@@ -1970,17 +1979,27 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 	{
 		Loop2BgmLayer2AudioComponent = CampusLoop2PersistentBgmLayer2Audio.Get();
 	}
-	if (Loop2BgmLoopStartTime <= 0.0f && CampusLoop2PersistentBgmLoopStartTime > 0.0f)
+	if (Loop2BgmLayer3AudioComponent == nullptr && CampusLoop2PersistentBgmLayer3Audio.IsValid())
+	{
+		Loop2BgmLayer3AudioComponent = CampusLoop2PersistentBgmLayer3Audio.Get();
+	}
+	if (Loop2BgmLoopStartTime <= 0.0 && CampusLoop2PersistentBgmLoopStartTime > 0.0)
 	{
 		Loop2BgmLoopStartTime = CampusLoop2PersistentBgmLoopStartTime;
 		Loop2BgmLoopDuration = CampusLoop2PersistentBgmLoopDuration;
 	}
 
-	Loop2BgmLoopDuration = Loop2BgmLayer1Sound && Loop2BgmLayer2Sound
-		? FMath::Min(Loop2BgmLayer1Sound->GetDuration(), Loop2BgmLayer2Sound->GetDuration())
-		: 0.0f;
+	Loop2BgmLoopDuration = 0.0f;
+	for (USoundBase* LayerSound : { Loop2BgmLayer1Sound.Get(), Loop2BgmLayer2Sound.Get(), Loop2BgmLayer3Sound.Get() })
+	{
+		const float LayerDuration = LayerSound ? LayerSound->GetDuration() : 0.0f;
+		if (LayerDuration > 0.1f)
+		{
+			Loop2BgmLoopDuration = Loop2BgmLoopDuration > 0.1f ? FMath::Min(Loop2BgmLoopDuration, LayerDuration) : LayerDuration;
+		}
+	}
 	const bool bNeedRestartForSync = Loop2BgmLoopDuration > 0.1f
-		&& (World->TimeSeconds - Loop2BgmLoopStartTime >= Loop2BgmLoopDuration - 0.05f);
+		&& (FPlatformTime::Seconds() - Loop2BgmLoopStartTime >= Loop2BgmLoopDuration - 0.05f);
 	if (bNeedRestartForSync)
 	{
 		if (Loop2BgmLayer1AudioComponent)
@@ -2004,7 +2023,8 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 	}
 
 	const bool bStartingLoop = !Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()
-		|| !Loop2BgmLayer2AudioComponent || !Loop2BgmLayer2AudioComponent->IsPlaying();
+		|| !Loop2BgmLayer2AudioComponent || !Loop2BgmLayer2AudioComponent->IsPlaying()
+		|| !Loop2BgmLayer3AudioComponent || !Loop2BgmLayer3AudioComponent->IsPlaying();
 	if (bStartingLoop)
 	{
 		if (Loop2BgmLayer1AudioComponent)
@@ -2050,40 +2070,6 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 			CampusLoop2PersistentBgmLayer2Audio = Loop2BgmLayer2AudioComponent;
 		}
 	}
-	if (bStartingLoop && Loop2BgmLayer1AudioComponent && Loop2BgmLayer2AudioComponent)
-	{
-		Loop2BgmLoopStartTime = World->TimeSeconds;
-		CampusLoop2PersistentBgmLoopStartTime = Loop2BgmLoopStartTime;
-		CampusLoop2PersistentBgmLoopDuration = Loop2BgmLoopDuration;
-	}
-	UpdateLoop2BgmLayer2();
-}
-
-void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	StartLoop2Bgm();
-	if (!Loop2BgmLayer3Sound)
-	{
-		Loop2BgmLayer3Sound = LoadObject<USoundBase>(nullptr, CampusLoop2BgmLayer3SoundPath);
-		if (USoundWave* Layer3Wave = Cast<USoundWave>(Loop2BgmLayer3Sound))
-		{
-			Layer3Wave->bLooping = true;
-		}
-	}
-	if (USoundWave* Layer1Wave = Cast<USoundWave>(Loop2BgmLayer1Sound))
-	{
-		Layer1Wave->bLooping = true;
-	}
-	if (Loop2BgmLayer3AudioComponent == nullptr && CampusLoop2PersistentBgmLayer3Audio.IsValid())
-	{
-		Loop2BgmLayer3AudioComponent = CampusLoop2PersistentBgmLayer3Audio.Get();
-	}
 	if (Loop2BgmLayer3Sound && !Loop2BgmLayer3AudioComponent)
 	{
 		Loop2BgmLayer3AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer3Sound, CampusLoop2BgmLayer3KeepAliveVolume, 1.0f, 0.0f, nullptr, true, false);
@@ -2096,12 +2082,40 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
 			CampusLoop2PersistentBgmLayer3Audio = Loop2BgmLayer3AudioComponent;
 		}
 	}
+	if (bStartingLoop && Loop2BgmLayer1AudioComponent && Loop2BgmLayer2AudioComponent && Loop2BgmLayer3AudioComponent)
+	{
+		Loop2BgmLoopStartTime = FPlatformTime::Seconds();
+		CampusLoop2PersistentBgmLoopStartTime = Loop2BgmLoopStartTime;
+		CampusLoop2PersistentBgmLoopDuration = Loop2BgmLoopDuration;
+	}
+	if (!World->GetTimerManager().IsTimerActive(Loop2BgmTimerHandle))
+	{
+		World->GetTimerManager().SetTimer(Loop2BgmTimerHandle, this, &UCampusLoop1RuntimeSubsystem::UpdateLoop2Bgm, 0.02f, true);
+	}
+	UpdateLoop2BgmLayer2();
+	UpdateLoop2BgmLayer3();
+}
+
+void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	StartLoop2Bgm();
 	bLoop2BgmLayer3Active = true;
 	if (Loop2BgmLayer3AudioComponent)
 	{
-		Loop2BgmLayer3AudioComponent->FadeIn(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
+		if (!Loop2BgmLayer3AudioComponent->IsPlaying())
+		{
+			Loop2BgmLayer3AudioComponent->Play(0.0f);
+		}
+		Loop2BgmLayer3AudioComponent->AdjustVolume(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
 		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
 	}
+	UpdateLoop2BgmLayer3();
 }
 
 void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
@@ -2121,6 +2135,10 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 		Loop2BgmLayer3AudioComponent->FadeOut(CampusLoop2BgmLayerFadeSeconds, 0.0f);
 		Loop2BgmLayer3AudioComponent = nullptr;
 	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(Loop2BgmTimerHandle);
+	}
 	CampusLoop2PersistentBgmLayer1Audio = nullptr;
 	CampusLoop2PersistentBgmLayer2Audio = nullptr;
 	CampusLoop2PersistentBgmLayer3Audio = nullptr;
@@ -2128,10 +2146,16 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 	bLoop2BgmLayer3Active = false;
 	Loop2BgmLayer2CurrentVolume = 0.0f;
 	Loop2BgmLayer3CurrentVolume = 0.0f;
-	Loop2BgmLoopStartTime = 0.0f;
+	Loop2BgmLoopStartTime = 0.0;
 	Loop2BgmLoopDuration = 0.0f;
-	CampusLoop2PersistentBgmLoopStartTime = 0.0f;
+	CampusLoop2PersistentBgmLoopStartTime = 0.0;
 	CampusLoop2PersistentBgmLoopDuration = 0.0f;
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateLoop2Bgm()
+{
+	UpdateLoop2BgmLayer2();
+	UpdateLoop2BgmLayer3();
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
@@ -2144,7 +2168,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
 		return;
 	}
 
-	if (World && Loop2BgmLoopDuration > 0.1f && World->TimeSeconds - Loop2BgmLoopStartTime >= Loop2BgmLoopDuration - 0.05f)
+	if (World && Loop2BgmLoopDuration > 0.1f && FPlatformTime::Seconds() - Loop2BgmLoopStartTime >= Loop2BgmLoopDuration - 0.05f)
 	{
 		if (Loop2BgmLayer1AudioComponent)
 		{
@@ -2162,6 +2186,11 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
 		CampusLoop2PersistentBgmLayer2Audio = nullptr;
 		CampusLoop2PersistentBgmLayer3Audio = nullptr;
 		StartLoop2Bgm();
+		if (bLoop2BgmLayer3Active && Loop2BgmLayer3AudioComponent)
+		{
+			Loop2BgmLayer3AudioComponent->AdjustVolume(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
+			Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
+		}
 		return;
 	}
 
@@ -2183,6 +2212,32 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer3()
 	const UWorld* World = GetWorld();
 	if (!Loop2BgmLayer3AudioComponent)
 	{
+		return;
+	}
+
+	if (World && Loop2BgmLoopDuration > 0.1f && FPlatformTime::Seconds() - Loop2BgmLoopStartTime >= Loop2BgmLoopDuration - 0.05f)
+	{
+		if (Loop2BgmLayer1AudioComponent)
+		{
+			Loop2BgmLayer1AudioComponent->Stop();
+			Loop2BgmLayer1AudioComponent = nullptr;
+		}
+		if (Loop2BgmLayer2AudioComponent)
+		{
+			Loop2BgmLayer2AudioComponent->Stop();
+			Loop2BgmLayer2AudioComponent = nullptr;
+		}
+		Loop2BgmLayer3AudioComponent->Stop();
+		Loop2BgmLayer3AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+		CampusLoop2PersistentBgmLayer2Audio = nullptr;
+		CampusLoop2PersistentBgmLayer3Audio = nullptr;
+		StartLoop2Bgm();
+		if (bLoop2BgmLayer3Active && Loop2BgmLayer3AudioComponent)
+		{
+			Loop2BgmLayer3AudioComponent->AdjustVolume(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
+			Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
+		}
 		return;
 	}
 

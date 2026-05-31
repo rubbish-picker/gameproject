@@ -129,6 +129,7 @@ private:
 	void StartLoop2Bgm();
 	void StartLoop2HallwayBgm();
 	void StopLoop2Bgm();
+	void UpdateLoop2Bgm();
 	void UpdateLoop2BgmLayer2();
 	void UpdateLoop2BgmLayer3();
 	void EnsureLoop2VisionFog();
@@ -278,6 +279,7 @@ private:
 	FTimerHandle TeacherSweepTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
 	FTimerHandle Loop2LampFlickerTimerHandle;
+	FTimerHandle Loop2BgmTimerHandle;
 	FTimerHandle Loop1ExamTransitionTimerHandle;
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
 	float TeacherVisionActivatedTime = 0.0f;
@@ -309,7 +311,7 @@ private:
 	bool bLoop2BgmLayer3Active = false;
 	float Loop2BgmLayer2CurrentVolume = 0.0f;
 	float Loop2BgmLayer3CurrentVolume = 0.0f;
-	float Loop2BgmLoopStartTime = 0.0f;
+	double Loop2BgmLoopStartTime = 0.0;
 	float Loop2BgmLoopDuration = 0.0f;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
