@@ -21,14 +21,13 @@
 
 namespace
 {
-constexpr int32 CampusLoop1ButtonCount = 6;
-constexpr float CampusLoop1PromptGapSeconds = 1.5f;
+constexpr int32 CampusLoop1ButtonCount = 10;
 constexpr float CampusLoop1ButtonDiameter = 96.0f;
 constexpr float CampusLoop1RingThickness = 6.0f;
 constexpr float CampusLoop1DragPathThickness = 8.0f;
 constexpr float CampusLoop1DragTargetDiameter = 58.0f;
 constexpr float CampusLoop1DragTargetDotDiameter = 18.0f;
-constexpr float CampusLoop1DragTargetTolerance = 54.0f;
+constexpr float CampusLoop1DragTargetTolerance = 12.0f;
 const TCHAR* CampusLoop1ExamTuningActorName = TEXT("Loop1ExamTuning");
 
 FSlateFontInfo CampusExamFont(int32 Size)
@@ -105,6 +104,20 @@ AActor* FindLoop1ActorByName(UWorld* World, const TCHAR* ActorName)
 const ACampusLoop1ExamTuningActor* FindLoop1ExamTuningActor(const UWorld* World)
 {
 	return World ? Cast<ACampusLoop1ExamTuningActor>(FindLoop1ActorByName(World->GetWorld(), CampusLoop1ExamTuningActorName)) : nullptr;
+}
+
+ECampusLoop1ExamPromptType ToExamPromptType(ECampusLoop1ConfiguredInteractionType ConfiguredType)
+{
+	switch (ConfiguredType)
+	{
+	case ECampusLoop1ConfiguredInteractionType::Hold:
+		return ECampusLoop1ExamPromptType::Hold;
+	case ECampusLoop1ConfiguredInteractionType::Drag:
+		return ECampusLoop1ExamPromptType::Drag;
+	case ECampusLoop1ConfiguredInteractionType::Click:
+	default:
+		return ECampusLoop1ExamPromptType::Click;
+	}
 }
 }
 
@@ -193,27 +206,12 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	{
 		PromptSequence.Add(0);
 	}
-	for (int32 Index = 0; Index < PromptSequence.Num(); ++Index)
-	{
-		const int32 SwapIndex = FMath::RandRange(Index, PromptSequence.Num() - 1);
-		PromptSequence.Swap(Index, SwapIndex);
-	}
 
 	PromptTypes.Reset();
-	static const ECampusLoop1ExamPromptType PromptTypePattern[] =
-	{
-		ECampusLoop1ExamPromptType::Click,
-		ECampusLoop1ExamPromptType::Hold,
-		ECampusLoop1ExamPromptType::Drag
-	};
 	for (int32 StepIndex = 0; StepIndex < StepCount; ++StepIndex)
 	{
-		PromptTypes.Add(PromptTypePattern[StepIndex % UE_ARRAY_COUNT(PromptTypePattern)]);
-	}
-	for (int32 Index = 0; Index < PromptTypes.Num(); ++Index)
-	{
-		const int32 SwapIndex = FMath::RandRange(Index, PromptTypes.Num() - 1);
-		PromptTypes.Swap(Index, SwapIndex);
+		const int32 ButtonIndex = PromptSequence.IsValidIndex(StepIndex) ? PromptSequence[StepIndex] : (StepIndex % CampusLoop1ButtonCount);
+		PromptTypes.Add(GetConfiguredPromptType(ButtonIndex));
 	}
 
 	ActivePromptType = ECampusLoop1ExamPromptType::Click;
@@ -308,6 +306,26 @@ void UCampusLoop1ExamWidget::HandleButtonSixClicked()
 	HandleAnswer(5);
 }
 
+void UCampusLoop1ExamWidget::HandleButtonSevenClicked()
+{
+	HandleAnswer(6);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonEightClicked()
+{
+	HandleAnswer(7);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonNineClicked()
+{
+	HandleAnswer(8);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonTenClicked()
+{
+	HandleAnswer(9);
+}
+
 void UCampusLoop1ExamWidget::HandleButtonOnePressed()
 {
 	HandleButtonPressed(0);
@@ -338,11 +356,31 @@ void UCampusLoop1ExamWidget::HandleButtonSixPressed()
 	HandleButtonPressed(5);
 }
 
+void UCampusLoop1ExamWidget::HandleButtonSevenPressed()
+{
+	HandleButtonPressed(6);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonEightPressed()
+{
+	HandleButtonPressed(7);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonNinePressed()
+{
+	HandleButtonPressed(8);
+}
+
+void UCampusLoop1ExamWidget::HandleButtonTenPressed()
+{
+	HandleButtonPressed(9);
+}
+
 void UCampusLoop1ExamWidget::HandleButtonReleased()
 {
 	if (bHoldActive)
 	{
-		if (HoldElapsedSeconds >= GetHoldRequiredSeconds())
+		if (HoldElapsedSeconds >= GetHoldRequiredSeconds(PressedButtonIndex))
 		{
 			CompleteCurrentPrompt();
 		}
@@ -567,14 +605,7 @@ void UCampusLoop1ExamWidget::ScheduleNextPrompt()
 	bWaitingForNextPrompt = true;
 	ResetInteractionState();
 	SetActiveButton(INDEX_NONE);
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().SetTimer(PromptTimerHandle, this, &UCampusLoop1ExamWidget::ShowPromptPreview, CampusLoop1PromptGapSeconds, false);
-	}
-	else
-	{
-		ShowPromptPreview();
-	}
+	ShowPromptPreview();
 }
 
 void UCampusLoop1ExamWidget::ShowPromptPreview()
@@ -644,8 +675,9 @@ void UCampusLoop1ExamWidget::SetActiveButton(int32 ButtonIndex)
 		const bool bIsPreview = PreviewButtonIndex == Index && bPromptPreviewActive;
 		const bool bIsActive = ButtonIndex == Index;
 		const bool bShowHoldStyle = ActivePromptType == ECampusLoop1ExamPromptType::Hold && (bIsActive || bIsPreview);
-		const float HoldProgress = bHoldActive && PressedButtonIndex == Index && GetHoldRequiredSeconds() > 0.0f
-			? FMath::Clamp(HoldElapsedSeconds / GetHoldRequiredSeconds(), 0.0f, 1.0f)
+		const float RequiredHoldSeconds = GetHoldRequiredSeconds(Index);
+		const float HoldProgress = bHoldActive && PressedButtonIndex == Index && RequiredHoldSeconds > 0.0f
+			? FMath::Clamp(HoldElapsedSeconds / RequiredHoldSeconds, 0.0f, 1.0f)
 			: 0.0f;
 		UpdateHoldButtonVisual(Index, HoldProgress, bShowHoldStyle);
 	}
@@ -681,11 +713,12 @@ void UCampusLoop1ExamWidget::UpdateHoldInteraction(float InDeltaTime)
 		return;
 	}
 
-	HoldElapsedSeconds = FMath::Min(GetHoldRequiredSeconds(), HoldElapsedSeconds + InDeltaTime);
-	const float Progress = GetHoldRequiredSeconds() > 0.0f ? HoldElapsedSeconds / GetHoldRequiredSeconds() : 1.0f;
+	const float RequiredHoldSeconds = GetHoldRequiredSeconds(PressedButtonIndex);
+	HoldElapsedSeconds = FMath::Min(RequiredHoldSeconds, HoldElapsedSeconds + InDeltaTime);
+	const float Progress = RequiredHoldSeconds > 0.0f ? HoldElapsedSeconds / RequiredHoldSeconds : 1.0f;
 	UpdateHoldButtonVisual(PressedButtonIndex, Progress, true);
 
-	if (HoldElapsedSeconds >= GetHoldRequiredSeconds())
+	if (HoldElapsedSeconds >= RequiredHoldSeconds)
 	{
 		CompleteCurrentPrompt();
 	}
@@ -792,7 +825,7 @@ void UCampusLoop1ExamWidget::CreateDragCues()
 		PathSlot->SetAnchors(FAnchors(0.0f, 0.0f));
 		PathSlot->SetAlignment(FVector2D(0.0f, 0.5f));
 		PathSlot->SetPosition(FVector2D::ZeroVector);
-		PathSlot->SetSize(FVector2D(GetDragRequiredDistance(), CampusLoop1DragPathThickness));
+		PathSlot->SetSize(FVector2D(120.0f, CampusLoop1DragPathThickness));
 		PathSlot->SetZOrder(5);
 	}
 
@@ -1069,6 +1102,22 @@ UOverlay* UCampusLoop1ExamWidget::CreateExamButton(int32 ButtonIndex)
 		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSixClicked);
 		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSixPressed);
 		break;
+	case 6:
+		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSevenClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonSevenPressed);
+		break;
+	case 7:
+		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonEightClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonEightPressed);
+		break;
+	case 8:
+		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonNineClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonNinePressed);
+		break;
+	case 9:
+		Button->OnClicked.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonTenClicked);
+		Button->OnPressed.AddDynamic(this, &UCampusLoop1ExamWidget::HandleButtonTenPressed);
+		break;
 	default:
 		break;
 	}
@@ -1108,24 +1157,88 @@ float UCampusLoop1ExamWidget::GetPreviewStartScale() const
 	return 2.0f;
 }
 
-float UCampusLoop1ExamWidget::GetHoldRequiredSeconds() const
+float UCampusLoop1ExamWidget::GetHoldRequiredSeconds(int32 ButtonIndex) const
 {
 	if (const ACampusLoop1ExamTuningActor* TuningActor = FindLoop1ExamTuningActor(GetWorld()))
 	{
+		switch (ButtonIndex)
+		{
+		case 0:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds1);
+		case 1:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds2);
+		case 2:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds3);
+		case 3:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds4);
+		case 4:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds5);
+		case 5:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds6);
+		case 6:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds7);
+		case 7:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds8);
+		case 8:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds9);
+		case 9:
+			return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds10);
+		default:
+			break;
+		}
+
 		return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds);
 	}
 
 	return 0.75f;
 }
 
-float UCampusLoop1ExamWidget::GetDragRequiredDistance() const
+ECampusLoop1ExamPromptType UCampusLoop1ExamWidget::GetConfiguredPromptType(int32 ButtonIndex) const
 {
 	if (const ACampusLoop1ExamTuningActor* TuningActor = FindLoop1ExamTuningActor(GetWorld()))
 	{
-		return FMath::Max(10.0f, TuningActor->DragRequiredDistance);
+		switch (ButtonIndex)
+		{
+		case 0:
+			return ToExamPromptType(TuningActor->ButtonInteractionType1);
+		case 1:
+			return ToExamPromptType(TuningActor->ButtonInteractionType2);
+		case 2:
+			return ToExamPromptType(TuningActor->ButtonInteractionType3);
+		case 3:
+			return ToExamPromptType(TuningActor->ButtonInteractionType4);
+		case 4:
+			return ToExamPromptType(TuningActor->ButtonInteractionType5);
+		case 5:
+			return ToExamPromptType(TuningActor->ButtonInteractionType6);
+		case 6:
+			return ToExamPromptType(TuningActor->ButtonInteractionType7);
+		case 7:
+			return ToExamPromptType(TuningActor->ButtonInteractionType8);
+		case 8:
+			return ToExamPromptType(TuningActor->ButtonInteractionType9);
+		case 9:
+			return ToExamPromptType(TuningActor->ButtonInteractionType10);
+		default:
+			break;
+		}
 	}
 
-	return 120.0f;
+	static const ECampusLoop1ExamPromptType DefaultPromptTypes[CampusLoop1ButtonCount] =
+	{
+		ECampusLoop1ExamPromptType::Click,
+		ECampusLoop1ExamPromptType::Hold,
+		ECampusLoop1ExamPromptType::Drag,
+		ECampusLoop1ExamPromptType::Click,
+		ECampusLoop1ExamPromptType::Hold,
+		ECampusLoop1ExamPromptType::Drag,
+		ECampusLoop1ExamPromptType::Click,
+		ECampusLoop1ExamPromptType::Hold,
+		ECampusLoop1ExamPromptType::Drag,
+		ECampusLoop1ExamPromptType::Click
+	};
+
+	return DefaultPromptTypes[FMath::Clamp(ButtonIndex, 0, CampusLoop1ButtonCount - 1)];
 }
 
 FVector2D UCampusLoop1ExamWidget::GetButtonCenterPosition(int32 ButtonIndex) const
@@ -1138,18 +1251,76 @@ FVector2D UCampusLoop1ExamWidget::GetButtonCenterPosition(int32 ButtonIndex) con
 	return GetFallbackButtonPosition(ButtonIndex);
 }
 
+FVector2D UCampusLoop1ExamWidget::GetDragTargetPosition(int32 ButtonIndex) const
+{
+	FVector2D NormalizedPosition = FVector2D(0.5f, 0.5f);
+	if (const ACampusLoop1ExamTuningActor* TuningActor = FindLoop1ExamTuningActor(GetWorld()))
+	{
+		switch (ButtonIndex)
+		{
+		case 0:
+			NormalizedPosition = TuningActor->DragTargetPosition1;
+			break;
+		case 1:
+			NormalizedPosition = TuningActor->DragTargetPosition2;
+			break;
+		case 2:
+			NormalizedPosition = TuningActor->DragTargetPosition3;
+			break;
+		case 3:
+			NormalizedPosition = TuningActor->DragTargetPosition4;
+			break;
+		case 4:
+			NormalizedPosition = TuningActor->DragTargetPosition5;
+			break;
+		case 5:
+			NormalizedPosition = TuningActor->DragTargetPosition6;
+			break;
+		case 6:
+			NormalizedPosition = TuningActor->DragTargetPosition7;
+			break;
+		case 7:
+			NormalizedPosition = TuningActor->DragTargetPosition8;
+			break;
+		case 8:
+			NormalizedPosition = TuningActor->DragTargetPosition9;
+			break;
+		case 9:
+			NormalizedPosition = TuningActor->DragTargetPosition10;
+			break;
+		default:
+			break;
+		}
+	}
+	else
+	{
+		const FVector2D DefaultButtonPosition = GetFallbackButtonPosition(ButtonIndex);
+		const FVector2D ViewportSize = GetSlateViewportSize();
+		const FVector2D ViewportCenter = ViewportSize * 0.5f;
+		FVector2D Direction = ViewportCenter - DefaultButtonPosition;
+		if (Direction.IsNearlyZero())
+		{
+			Direction = FVector2D(1.0f, 0.0f);
+		}
+		Direction.Normalize();
+
+		const FVector2D FallbackTargetPosition = DefaultButtonPosition + Direction * 120.0f;
+		NormalizedPosition = FVector2D(
+			FMath::Clamp(FallbackTargetPosition.X / ViewportSize.X, 0.0f, 1.0f),
+			FMath::Clamp(FallbackTargetPosition.Y / ViewportSize.Y, 0.0f, 1.0f));
+	}
+
+	NormalizedPosition.X = FMath::Clamp(NormalizedPosition.X, 0.0f, 1.0f);
+	NormalizedPosition.Y = FMath::Clamp(NormalizedPosition.Y, 0.0f, 1.0f);
+
+	const FVector2D SlateViewportSize = GetSlateViewportSize();
+	return FVector2D(NormalizedPosition.X * SlateViewportSize.X, NormalizedPosition.Y * SlateViewportSize.Y);
+}
+
 FVector2D UCampusLoop1ExamWidget::GetDragTargetOffset(int32 ButtonIndex) const
 {
 	const FVector2D ButtonPosition = GetButtonCenterPosition(ButtonIndex);
-	const FVector2D ViewportCenter = GetSlateViewportSize() * 0.5f;
-	FVector2D Direction = ViewportCenter - ButtonPosition;
-	if (Direction.IsNearlyZero())
-	{
-		Direction = FVector2D(1.0f, 0.0f);
-	}
-	Direction.Normalize();
-
-	return Direction * GetDragRequiredDistance();
+	return GetDragTargetPosition(ButtonIndex) - ButtonPosition;
 }
 
 FVector2D UCampusLoop1ExamWidget::GetSlateViewportSize() const
@@ -1214,11 +1385,11 @@ bool UCampusLoop1ExamWidget::HasReachedDragTarget() const
 	const FVector2D TargetDirection = TargetOffset / TargetDistance;
 	const FVector2D MouseOffset = LastMousePosition - DragStartPosition;
 	const float ForwardDistance = FVector2D::DotProduct(MouseOffset, TargetDirection);
-	const FVector2D LateralOffset = MouseOffset - TargetDirection * ForwardDistance;
+	const float ClampedDistance = FMath::Clamp(ForwardDistance, 0.0f, TargetDistance);
+	const FVector2D ButtonCenterPosition = DragStartPosition + TargetDirection * ClampedDistance;
 	const FVector2D TargetPosition = DragStartPosition + TargetOffset;
 
-	return FVector2D::Distance(LastMousePosition, TargetPosition) <= CampusLoop1DragTargetTolerance
-		|| (ForwardDistance >= TargetDistance && LateralOffset.Size() <= CampusLoop1DragTargetTolerance);
+	return FVector2D::Distance(ButtonCenterPosition, TargetPosition) <= CampusLoop1DragTargetTolerance;
 }
 
 FVector2D UCampusLoop1ExamWidget::GetFallbackButtonPosition(int32 ButtonIndex) const
@@ -1246,6 +1417,18 @@ FVector2D UCampusLoop1ExamWidget::GetFallbackButtonPosition(int32 ButtonIndex) c
 		case 5:
 			NormalizedPosition = TuningActor->ButtonPosition6;
 			break;
+		case 6:
+			NormalizedPosition = TuningActor->ButtonPosition7;
+			break;
+		case 7:
+			NormalizedPosition = TuningActor->ButtonPosition8;
+			break;
+		case 8:
+			NormalizedPosition = TuningActor->ButtonPosition9;
+			break;
+		case 9:
+			NormalizedPosition = TuningActor->ButtonPosition10;
+			break;
 		default:
 			break;
 		}
@@ -1257,9 +1440,13 @@ FVector2D UCampusLoop1ExamWidget::GetFallbackButtonPosition(int32 ButtonIndex) c
 			FVector2D(0.05f, 0.07f),
 			FVector2D(0.32f, 0.07f),
 			FVector2D(0.59f, 0.07f),
+			FVector2D(0.86f, 0.07f),
 			FVector2D(0.05f, 0.57f),
 			FVector2D(0.32f, 0.57f),
-			FVector2D(0.59f, 0.57f)
+			FVector2D(0.59f, 0.57f),
+			FVector2D(0.86f, 0.57f),
+			FVector2D(0.18f, 0.82f),
+			FVector2D(0.73f, 0.82f)
 		};
 
 		NormalizedPosition = DefaultPositions[FMath::Clamp(ButtonIndex, 0, CampusLoop1ButtonCount - 1)];

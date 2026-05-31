@@ -69,6 +69,18 @@ private:
 	void HandleButtonSixClicked();
 
 	UFUNCTION()
+	void HandleButtonSevenClicked();
+
+	UFUNCTION()
+	void HandleButtonEightClicked();
+
+	UFUNCTION()
+	void HandleButtonNineClicked();
+
+	UFUNCTION()
+	void HandleButtonTenClicked();
+
+	UFUNCTION()
 	void HandleButtonOnePressed();
 
 	UFUNCTION()
@@ -85,6 +97,18 @@ private:
 
 	UFUNCTION()
 	void HandleButtonSixPressed();
+
+	UFUNCTION()
+	void HandleButtonSevenPressed();
+
+	UFUNCTION()
+	void HandleButtonEightPressed();
+
+	UFUNCTION()
+	void HandleButtonNinePressed();
+
+	UFUNCTION()
+	void HandleButtonTenPressed();
 
 	UFUNCTION()
 	void HandleButtonReleased();
@@ -116,10 +140,11 @@ private:
 	UCanvasPanelSlot* GetButtonSlot(int32 ButtonIndex) const;
 	float GetPreviewLeadSeconds() const;
 	float GetPreviewStartScale() const;
-	float GetHoldRequiredSeconds() const;
-	float GetDragRequiredDistance() const;
+	float GetHoldRequiredSeconds(int32 ButtonIndex) const;
+	ECampusLoop1ExamPromptType GetConfiguredPromptType(int32 ButtonIndex) const;
 	FVector2D GetButtonCenterPosition(int32 ButtonIndex) const;
 	FVector2D GetDragTargetOffset(int32 ButtonIndex) const;
+	FVector2D GetDragTargetPosition(int32 ButtonIndex) const;
 	FVector2D GetFallbackButtonPosition(int32 ButtonIndex) const;
 	FVector2D GetSlateViewportSize() const;
 	FVector2D GetMousePositionInViewport() const;
