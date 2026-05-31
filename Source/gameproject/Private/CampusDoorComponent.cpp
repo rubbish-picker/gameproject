@@ -71,6 +71,7 @@ void UCampusDoorComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		return;
 	}
 
+	MakeOwnerMovable();
 	OpenElapsedSeconds += DeltaTime;
 	const float Alpha = FMath::Clamp(OpenElapsedSeconds / FMath::Max(OpenTravelDelaySeconds, 0.05f), 0.0f, 1.0f);
 	const float SmoothAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
@@ -126,6 +127,11 @@ FText UCampusDoorComponent::GetInteractionTextFor(AActor* InteractingActor) cons
 
 void UCampusDoorComponent::SetOpen(bool bNewOpen)
 {
+	if (bAnimateOwnerOnOpen)
+	{
+		MakeOwnerMovable();
+	}
+
 	bIsOpen = bNewOpen;
 
 	if (bDisableCollisionOnOpen)
@@ -146,7 +152,6 @@ void UCampusDoorComponent::SetOpen(bool bNewOpen)
 	{
 		if (const AActor* Owner = GetOwner())
 		{
-			MakeOwnerMovable();
 			ClosedOwnerLocation = Owner->GetActorLocation();
 			ClosedOwnerRotation = Owner->GetActorRotation();
 			CachedOpenPivotLocalOffset = ResolveOpenPivotLocalOffset();
@@ -154,6 +159,12 @@ void UCampusDoorComponent::SetOpen(bool bNewOpen)
 		OpenElapsedSeconds = 0.0f;
 		bOpeningOwner = true;
 		SetComponentTickEnabled(true);
+	}
+	else if (!bIsOpen)
+	{
+		bOpeningOwner = false;
+		OpenElapsedSeconds = 0.0f;
+		SetComponentTickEnabled(false);
 	}
 
 	if (bIsOpen && !TravelLevelName.IsNone() && !bTravelQueued)
