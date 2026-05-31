@@ -18,7 +18,7 @@
 namespace
 {
 const TCHAR* CampusPickupGetSoundPath = TEXT("/Game/Sound/get.get");
-constexpr float CampusPickupGetSoundVolume = 2.45f;
+constexpr float CampusPickupGetSoundVolume = 9.0f;
 }
 
 UCampusPickupComponent::UCampusPickupComponent()

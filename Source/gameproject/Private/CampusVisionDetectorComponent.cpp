@@ -1,6 +1,7 @@
 #include "CampusVisionDetectorComponent.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "GameFramework/Character.h"
@@ -45,6 +46,27 @@ const USpotLightComponent* CampusFindTeacherVisionBeam(const AActor* Owner)
 FVector CampusTeacherVisionBeamVisualForward(const USpotLightComponent* BeamComponent)
 {
 	return BeamComponent ? BeamComponent->GetForwardVector().GetSafeNormal() : FVector::ZeroVector;
+}
+
+bool CampusVisionShouldIgnoreSmallOccluder(const FHitResult& Hit)
+{
+	const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+	if (!HitComponent)
+	{
+		return false;
+	}
+
+	const FVector Extent = HitComponent->Bounds.BoxExtent;
+	const float MaxHorizontalExtent = FMath::Max(Extent.X, Extent.Y);
+	const float Height = Extent.Z * 2.0f;
+	const float Radius = HitComponent->Bounds.SphereRadius;
+	return Radius <= 70.0f && MaxHorizontalExtent <= 55.0f && Height <= 95.0f;
+}
+
+bool CampusVisionHitReachesTarget(const FHitResult& Hit, const AActor* TargetActor)
+{
+	const AActor* HitActor = Hit.GetActor();
+	return !HitActor || HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
 }
 }
 
@@ -236,11 +258,6 @@ bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeL
 	}
 
 	const FVector ToTarget = TargetLocation - EyeLocation;
-	if (ToTarget.SizeSquared() > FMath::Square(DetectionDistance))
-	{
-		return false;
-	}
-
 	const FVector Forward = GetVisionForwardVector();
 	const USceneComponent* OriginComponent = VisionOriginComponent.Get();
 	const FVector Right = OriginComponent ? OriginComponent->GetRightVector().GetSafeNormal() : GetOwner()->GetActorRightVector().GetSafeNormal();
@@ -251,14 +268,20 @@ bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeL
 		return false;
 	}
 
-	const float ForwardDot = FVector::DotProduct(DirectionToTarget, Forward);
-	if (ForwardDot <= KINDA_SMALL_NUMBER)
+	const float AxialDistance = FVector::DotProduct(ToTarget, Forward);
+	if (AxialDistance <= KINDA_SMALL_NUMBER || AxialDistance > DetectionDistance)
 	{
 		return false;
 	}
 
-	const float HorizontalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Right), ForwardDot));
-	const float VerticalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Up), ForwardDot));
+	const float ForwardDirectionDot = FVector::DotProduct(DirectionToTarget, Forward);
+	if (ForwardDirectionDot <= KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float HorizontalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Right), ForwardDirectionDot));
+	const float VerticalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Up), ForwardDirectionDot));
 	const float HalfHorizontalAngleRadians = FMath::DegreesToRadians(HorizontalAngleDegrees * 0.5f);
 	const float HalfVerticalAngleRadians = FMath::DegreesToRadians(VerticalAngleDegrees * 0.5f);
 	if (HorizontalAngleRadians > HalfHorizontalAngleRadians)
@@ -278,17 +301,32 @@ bool UCampusVisionDetectorComponent::HasLineOfSightToPoint(const FVector& EyeLoc
 		return false;
 	}
 
-	FHitResult Hit;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetector), false, Owner);
 	QueryParams.AddIgnoredActor(Owner);
-	const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
-	if (!bHit)
+
+	TArray<FHitResult> Hits;
+	const bool bHit = World->LineTraceMultiByChannel(Hits, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+	if (!bHit || Hits.Num() == 0)
 	{
 		return true;
 	}
 
-	AActor* HitActor = Hit.GetActor();
-	return HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
+	for (const FHitResult& Hit : Hits)
+	{
+		if (CampusVisionHitReachesTarget(Hit, TargetActor))
+		{
+			return true;
+		}
+
+		if (CampusVisionShouldIgnoreSmallOccluder(Hit))
+		{
+			continue;
+		}
+
+		return false;
+	}
+
+	return true;
 }
 
 void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor, FString& OutReason) const
@@ -320,16 +358,32 @@ void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeL
 	FString LineOfSightText = TEXT("los=off");
 	if (bRequireLineOfSight)
 	{
-		FHitResult Hit;
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetectorDebug), false, Owner);
 		QueryParams.AddIgnoredActor(Owner);
-		const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
-		const AActor* HitActor = bHit ? Hit.GetActor() : nullptr;
-		const bool bClear = !bHit || HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
+		TArray<FHitResult> Hits;
+		const bool bHit = World->LineTraceMultiByChannel(Hits, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+		const FHitResult* BlockingHit = nullptr;
+		for (const FHitResult& Hit : Hits)
+		{
+			if (CampusVisionHitReachesTarget(Hit, TargetActor))
+			{
+				break;
+			}
+
+			if (CampusVisionShouldIgnoreSmallOccluder(Hit))
+			{
+				continue;
+			}
+
+			BlockingHit = &Hit;
+			break;
+		}
+		const AActor* HitActor = BlockingHit ? BlockingHit->GetActor() : nullptr;
+		const bool bClear = !bHit || !BlockingHit;
 		LineOfSightText = FString::Printf(TEXT("los=%s hit=%s hitPoint=%s"),
 			bClear ? TEXT("clear") : TEXT("blocked"),
 			HitActor ? *HitActor->GetActorNameOrLabel() : TEXT("None"),
-			bHit ? *Hit.ImpactPoint.ToString() : TEXT("None"));
+			BlockingHit ? *BlockingHit->ImpactPoint.ToString() : TEXT("None"));
 	}
 
 	OutReason += FString::Printf(TEXT("[point=%s dist=%.1f/%.1f h=%.1f/%.1f v=%.1f/%.1f inside=%d visualConeMismatch=%d visualForwardDelta=%.1f beamOuter=%.1f beamRadius=%.1f %s] "),

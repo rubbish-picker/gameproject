@@ -602,6 +602,33 @@ FVector ResolveLoop1PawnLocationFromFootPoint(const APawn* Pawn, const FVector& 
 	return FootPoint;
 }
 
+void PlacePlayerAtLoop2Spawn(UWorld* World)
+{
+	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+
+	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
+	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
+	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
+	const FRotator BodyRotation = CampusRuntimeLookAtYaw(TargetLocation, DeskFocusLocation);
+	const FRotator ViewRotation = CampusRuntimeLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
+	Pawn->SetActorEnableCollision(true);
+	Pawn->SetActorLocation(TargetLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	Pawn->SetActorRotation(BodyRotation);
+	if (ACampusHorrorPlayerCharacter* CampusCharacter = Cast<ACampusHorrorPlayerCharacter>(Pawn))
+	{
+		CampusCharacter->SetExamSeatedCamera(false);
+		CampusCharacter->SetSprinting(false);
+	}
+	if (AController* Controller = Pawn->GetController())
+	{
+		Controller->SetControlRotation(ViewRotation);
+	}
+}
+
 bool CampusActorMatchesAnyToken(const AActor* Actor, const TArray<FString>& Tokens)
 {
 	if (!Actor)
@@ -788,23 +815,7 @@ void UCampusLoop1RuntimeSubsystem::CompleteLoop1ExamTransition()
 {
 	if (UWorld* World = GetWorld())
 	{
-		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
-		{
-			const FVector AfterExamFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
-			const FVector AfterExamLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, AfterExamFootPoint);
-			const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
-			const FRotator BodyRotation = CampusRuntimeLookAtYaw(AfterExamLocation, DeskFocusLocation);
-			const FRotator ViewRotation = CampusRuntimeLookAtView(AfterExamLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
-			Pawn->SetActorEnableCollision(true);
-			Pawn->SetActorLocation(AfterExamLocation, false, nullptr, ETeleportType::TeleportPhysics);
-			Pawn->SetActorRotation(BodyRotation);
-			if (AController* Controller = Pawn->GetController())
-			{
-				Controller->SetControlRotation(ViewRotation);
-			}
-			UE_LOG(LogTemp, Log, TEXT("Campus Loop1 exam completed player release at %s body=%s view=%s."),
-				*AfterExamLocation.ToString(), *BodyRotation.ToString(), *ViewRotation.ToString());
-		}
+		PlacePlayerAtLoop2Spawn(World);
 
 		if (UGameInstance* GameInstance = World->GetGameInstance())
 		{
@@ -933,6 +944,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			StopActiveChaser();
 			DisableLoop1ExamEntryInteraction();
 			ResetLoop2StealthPickupState();
+			PlacePlayerAtLoop2Spawn(World);
 			EnsureLoop2Actors();
 			EnsureLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
@@ -1194,23 +1206,7 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 		return;
 	}
 
-	const FVector TargetFootPoint = ResolveLoop1MarkerLocation(World, CampusLoop2SpawnMarkerName, CampusLoop1AfterExamLocation);
-	const FVector TargetLocation = ResolveLoop1PawnLocationFromFootPoint(Pawn, TargetFootPoint);
-	const FVector DeskFocusLocation = ResolveLoop1MarkerLocation(World, CampusLoop2DeskLookMarkerName, CampusLoop1DeskFocus);
-	const FRotator BodyRotation = CampusRuntimeLookAtYaw(TargetLocation, DeskFocusLocation);
-	const FRotator ViewRotation = CampusRuntimeLookAtView(TargetLocation + FVector(0.0f, 0.0f, 50.0f), DeskFocusLocation);
-	Pawn->SetActorEnableCollision(true);
-	Pawn->SetActorLocation(TargetLocation, false, nullptr, ETeleportType::TeleportPhysics);
-	Pawn->SetActorRotation(BodyRotation);
-	if (ACampusHorrorPlayerCharacter* CampusCharacter = Cast<ACampusHorrorPlayerCharacter>(Pawn))
-	{
-		CampusCharacter->SetExamSeatedCamera(false);
-		CampusCharacter->SetSprinting(false);
-	}
-	if (AController* Controller = Pawn->GetController())
-	{
-		Controller->SetControlRotation(ViewRotation);
-	}
+	PlacePlayerAtLoop2Spawn(World);
 
 	if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
 	{
@@ -1252,16 +1248,12 @@ void UCampusLoop1RuntimeSubsystem::ResetLoop2StealthPickupState()
 		}
 
 		Loop2CabinetDoorComponent = Loop2CabinetDoorActor->FindComponentByClass<UCampusDoorComponent>();
-		const bool bWasCabinetDoorOpen = Loop2CabinetDoorComponent && Loop2CabinetDoorComponent->bIsOpen;
 		if (Loop2CabinetDoorComponent)
 		{
 			Loop2CabinetDoorComponent->SetOpen(false);
 			Loop2CabinetDoorComponent->SetComponentTickEnabled(false);
 		}
-		if (bWasCabinetDoorOpen)
-		{
-			Loop2CabinetDoorActor->SetActorLocationAndRotation(CampusLoop2CabinetDoorClosedLocation, CampusLoop2CabinetDoorClosedRotation, false, nullptr, ETeleportType::TeleportPhysics);
-		}
+		Loop2CabinetDoorActor->SetActorLocationAndRotation(CampusLoop2CabinetDoorClosedLocation, CampusLoop2CabinetDoorClosedRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		Loop2CabinetDoorActor->SetActorHiddenInGame(false);
 		Loop2CabinetDoorActor->SetActorEnableCollision(true);
 	}
@@ -3011,6 +3003,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 		return;
 	}
 
+	bTeacherCurrentlySeesPlayer = LoopTeacherVisionDetector && LoopTeacherVisionDetector->GetVisibleTarget() != nullptr;
 	const float ChangeRate = bTeacherCurrentlySeesPlayer ? CampusLoop2TeacherSuspicionGainPerSecond : -CampusLoop2TeacherSuspicionLossPerSecond;
 	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
 	UpdateLoop2EarringSound();
