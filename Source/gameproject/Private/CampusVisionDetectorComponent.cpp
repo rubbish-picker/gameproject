@@ -252,16 +252,36 @@ FVector UCampusVisionDetectorComponent::GetVisionForwardVector() const
 
 bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const
 {
-	if (!GetOwner())
+	const AActor* Owner = GetOwner();
+	if (!Owner)
 	{
 		return false;
+	}
+
+	if (const USpotLightComponent* VisionBeam = CampusFindTeacherVisionBeam(Owner))
+	{
+		const FVector LocalTarget = VisionBeam->GetComponentTransform().InverseTransformPositionNoScale(TargetLocation);
+		const float AxialDistance = LocalTarget.X;
+		const float BeamDistance = VisionBeam->AttenuationRadius > KINDA_SMALL_NUMBER ? VisionBeam->AttenuationRadius : DetectionDistance;
+		if (AxialDistance <= KINDA_SMALL_NUMBER || AxialDistance > BeamDistance)
+		{
+			return false;
+		}
+
+		const float RadiusAtTarget = FMath::Tan(FMath::DegreesToRadians(VisionBeam->OuterConeAngle)) * AxialDistance;
+		if (RadiusAtTarget <= KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+
+		return FVector2D(LocalTarget.Y, LocalTarget.Z).SizeSquared() <= FMath::Square(RadiusAtTarget);
 	}
 
 	const FVector ToTarget = TargetLocation - EyeLocation;
 	const FVector Forward = GetVisionForwardVector();
 	const USceneComponent* OriginComponent = VisionOriginComponent.Get();
-	const FVector Right = OriginComponent ? OriginComponent->GetRightVector().GetSafeNormal() : GetOwner()->GetActorRightVector().GetSafeNormal();
-	const FVector Up = OriginComponent ? OriginComponent->GetUpVector().GetSafeNormal() : GetOwner()->GetActorUpVector().GetSafeNormal();
+	const FVector Right = OriginComponent ? OriginComponent->GetRightVector().GetSafeNormal() : Owner->GetActorRightVector().GetSafeNormal();
+	const FVector Up = OriginComponent ? OriginComponent->GetUpVector().GetSafeNormal() : Owner->GetActorUpVector().GetSafeNormal();
 	const FVector DirectionToTarget = ToTarget.GetSafeNormal();
 	if (Forward.IsNearlyZero() || Right.IsNearlyZero() || Up.IsNearlyZero() || DirectionToTarget.IsNearlyZero())
 	{
@@ -304,15 +324,16 @@ bool UCampusVisionDetectorComponent::HasLineOfSightToPoint(const FVector& EyeLoc
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetector), false, Owner);
 	QueryParams.AddIgnoredActor(Owner);
 
-	TArray<FHitResult> Hits;
-	const bool bHit = World->LineTraceMultiByChannel(Hits, EyeLocation, TargetLocation, TraceChannel, QueryParams);
-	if (!bHit || Hits.Num() == 0)
+	constexpr int32 MaxIgnoredSmallOccluders = 12;
+	for (int32 TraceIndex = 0; TraceIndex <= MaxIgnoredSmallOccluders; ++TraceIndex)
 	{
-		return true;
-	}
+		FHitResult Hit;
+		const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+		if (!bHit)
+		{
+			return true;
+		}
 
-	for (const FHitResult& Hit : Hits)
-	{
 		if (CampusVisionHitReachesTarget(Hit, TargetActor))
 		{
 			return true;
@@ -320,13 +341,21 @@ bool UCampusVisionDetectorComponent::HasLineOfSightToPoint(const FVector& EyeLoc
 
 		if (CampusVisionShouldIgnoreSmallOccluder(Hit))
 		{
+			if (UPrimitiveComponent* HitComponent = Hit.GetComponent())
+			{
+				QueryParams.AddIgnoredComponent(HitComponent);
+			}
+			if (AActor* HitActor = Hit.GetActor())
+			{
+				QueryParams.AddIgnoredActor(HitActor);
+			}
 			continue;
 		}
 
 		return false;
 	}
 
-	return true;
+	return false;
 }
 
 void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor, FString& OutReason) const
@@ -360,11 +389,21 @@ void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeL
 	{
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetectorDebug), false, Owner);
 		QueryParams.AddIgnoredActor(Owner);
-		TArray<FHitResult> Hits;
-		const bool bHit = World->LineTraceMultiByChannel(Hits, EyeLocation, TargetLocation, TraceChannel, QueryParams);
 		const FHitResult* BlockingHit = nullptr;
-		for (const FHitResult& Hit : Hits)
+		FHitResult LastHit;
+		bool bAnyHit = false;
+		constexpr int32 MaxIgnoredSmallOccluders = 12;
+		for (int32 TraceIndex = 0; TraceIndex <= MaxIgnoredSmallOccluders; ++TraceIndex)
 		{
+			FHitResult Hit;
+			const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+			if (!bHit)
+			{
+				break;
+			}
+
+			bAnyHit = true;
+			LastHit = Hit;
 			if (CampusVisionHitReachesTarget(Hit, TargetActor))
 			{
 				break;
@@ -372,14 +411,22 @@ void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeL
 
 			if (CampusVisionShouldIgnoreSmallOccluder(Hit))
 			{
+				if (UPrimitiveComponent* HitComponent = Hit.GetComponent())
+				{
+					QueryParams.AddIgnoredComponent(HitComponent);
+				}
+				if (AActor* HitActorToIgnore = Hit.GetActor())
+				{
+					QueryParams.AddIgnoredActor(HitActorToIgnore);
+				}
 				continue;
 			}
 
-			BlockingHit = &Hit;
+			BlockingHit = &LastHit;
 			break;
 		}
 		const AActor* HitActor = BlockingHit ? BlockingHit->GetActor() : nullptr;
-		const bool bClear = !bHit || !BlockingHit;
+		const bool bClear = !bAnyHit || !BlockingHit;
 		LineOfSightText = FString::Printf(TEXT("los=%s hit=%s hitPoint=%s"),
 			bClear ? TEXT("clear") : TEXT("blocked"),
 			HitActor ? *HitActor->GetActorNameOrLabel() : TEXT("None"),
@@ -417,7 +464,7 @@ void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor
 		TargetPawn->GetActorEyesViewPoint(EyePoint, ViewRotation);
 		if (const ACharacter* TargetCharacter = Cast<ACharacter>(TargetPawn); TargetCharacter && TargetCharacter->bIsCrouched)
 		{
-			EyePoint.Z -= CrouchedEyePointLowerAmount;
+			EyePoint.Z -= CrouchedEyePointLowerAmount + 32.0f;
 		}
 	}
 	OutSamplePoints.Add(EyePoint);
@@ -435,15 +482,13 @@ void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor
 			const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 			const float Radius = Capsule->GetScaledCapsuleRadius();
 			const ACharacter* TargetCharacter = Cast<ACharacter>(TargetPawn);
-			const float HeightAlpha = TargetCharacter && TargetCharacter->bIsCrouched ? CrouchedBodySampleHeightAlpha : 0.35f;
-			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, FMath::Clamp(HalfHeight * HeightAlpha, 18.0f, 65.0f)));
-
-			const float LowerZ = -HalfHeight * 0.45f;
-			const float MidZ = 0.0f;
-			const float UpperZ = HalfHeight * 0.55f;
-			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, LowerZ));
+			const bool bTargetCrouched = TargetCharacter && TargetCharacter->bIsCrouched;
+			const float LowZ = bTargetCrouched ? -HalfHeight * 0.35f : HalfHeight * 0.25f;
+			const float MidZ = bTargetCrouched ? -HalfHeight * 0.12f : HalfHeight * 0.52f;
+			const float HighZ = bTargetCrouched ? HalfHeight * 0.12f : HalfHeight * 0.82f;
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, LowZ));
 			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, MidZ));
-			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, UpperZ));
+			OutSamplePoints.Add(ActorLocation + FVector(0.0f, 0.0f, HighZ));
 
 			const FVector VisionRight = VisionOriginComponent
 				? VisionOriginComponent->GetRightVector().GetSafeNormal()
@@ -452,7 +497,7 @@ void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor
 			const float SideOffset = Radius * SideSampleRadiusAlpha;
 			if (!VisionRight.IsNearlyZero() && SideOffset > KINDA_SMALL_NUMBER)
 			{
-				const FVector MidHeightOffset(0.0f, 0.0f, MidZ);
+				const FVector MidHeightOffset(0.0f, 0.0f, bTargetCrouched ? LowZ : MidZ);
 				OutSamplePoints.Add(ActorLocation + MidHeightOffset + VisionRight * SideOffset);
 				OutSamplePoints.Add(ActorLocation + MidHeightOffset - VisionRight * SideOffset);
 			}
