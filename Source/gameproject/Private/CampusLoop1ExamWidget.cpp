@@ -206,7 +206,6 @@ void UCampusLoop1ExamWidget::StartExam(int32 InStepCount, float InTimeLimitSecon
 	{
 		PromptSequence.Add(0);
 	}
-
 	PromptTypes.Reset();
 	for (int32 StepIndex = 0; StepIndex < StepCount; ++StepIndex)
 	{
@@ -1186,7 +1185,6 @@ float UCampusLoop1ExamWidget::GetHoldRequiredSeconds(int32 ButtonIndex) const
 		default:
 			break;
 		}
-
 		return FMath::Max(0.1f, TuningActor->HoldRequiredSeconds);
 	}
 
