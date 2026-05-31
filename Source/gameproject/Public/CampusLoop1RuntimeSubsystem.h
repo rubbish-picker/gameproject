@@ -50,16 +50,6 @@ private:
 		EComponentMobility::Type Mobility = EComponentMobility::Static;
 	};
 
-	struct FCampusLoop2LampLight
-	{
-		TWeakObjectPtr<AActor> LampActor;
-		TWeakObjectPtr<USpotLightComponent> LightComponent;
-		float BaseIntensity = 0.0f;
-		float Frequency = 1.0f;
-		float Phase = 0.0f;
-		bool bDangerRed = false;
-	};
-
 	UFUNCTION()
 	void StartExam();
 
@@ -84,11 +74,13 @@ private:
 	UFUNCTION()
 	void HandleLoop2CabinetOpened(AActor* InteractingActor);
 
+	UFUNCTION()
+	void HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
+
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
 	void ResetPlayerFromTeacherVision();
-	void ResetLoop2StealthPickupState();
 	void StopActiveChaser();
 	void SetLoop1CameraView() const;
 	void RestorePlayerCameraView() const;
@@ -97,16 +89,13 @@ private:
 	void RestoreBaseLighting();
 	void ApplyLightingPreset(const FLinearColor& LightColor, float IntensityMultiplier);
 	void ApplyLoop2LightingPreset();
-	void EnsureLoop2LampLights();
-	bool ShouldKeepLoop2Light(const ULightComponent* LightComponent) const;
-	void SuppressLoop2BackgroundLighting();
-	void UpdateLoop2LampFlicker();
-	void StopLoop2LampFlicker();
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
+	void EnsureLoop1ExamEntryInteraction();
+	void DisableLoop1ExamEntryInteraction();
 	void EnsureLoop2Actors();
 	void EnsureLoop2PasswordNoteInteraction();
 	void EnsureLoop2CabinetInteraction();
@@ -139,6 +128,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
+
+	UPROPERTY()
+	TObjectPtr<AActor> Loop1ExamEntryActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> Loop1ExamEntryInteractable;
 
 	UPROPERTY()
 	TObjectPtr<ACampusChaserCharacter> ActiveChaser;
@@ -199,12 +194,10 @@ private:
 
 	TMap<TWeakObjectPtr<ULightComponent>, FCampusCachedLightState> CachedLightStates;
 	TMap<TWeakObjectPtr<USkyLightComponent>, FCampusCachedSkyLightState> CachedSkyLightStates;
-	TArray<FCampusLoop2LampLight> Loop2LampLights;
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
-	FTimerHandle Loop2LampFlickerTimerHandle;
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
 	float TeacherVisionActivatedTime = 0.0f;
 	float TeacherSuspicion = 0.0f;
@@ -217,8 +210,6 @@ private:
 	FVector LastTeacherPivotLocation = FVector::ZeroVector;
 	FVector LastTeacherBeamLocation = FVector::ZeroVector;
 	FVector LastTeacherMeshBoundsOrigin = FVector::ZeroVector;
-	FTransform Loop2PasswordNoteInitialTransform = FTransform::Identity;
-	FTransform Loop2PlacedKeyInitialTransform = FTransform::Identity;
 	FRotator LastTeacherHeadRotation = FRotator::ZeroRotator;
 	FRotator LastTeacherPivotRotation = FRotator::ZeroRotator;
 	FRotator LastTeacherBeamRotation = FRotator::ZeroRotator;
@@ -234,8 +225,6 @@ private:
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;
 	bool bTeacherDebugScreenshotRequested = false;
-	bool bHasLoop2PasswordNoteInitialTransform = false;
-	bool bHasLoop2PlacedKeyInitialTransform = false;
 
 	bool bStarted = false;
 };
