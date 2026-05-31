@@ -888,6 +888,7 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 	bTeacherCurrentlySeesPlayer = false;
 	TeacherSuspicion = 0.0f;
 	TeacherResetQueuedTime = 0.0f;
+	ResetLoop2StealthPickupState();
 
 	UWorld* World = GetWorld();
 	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
@@ -921,6 +922,71 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 			CameraManager->StartCameraFade(0.85f, 0.0f, 0.35f, CampusLoop2DangerLightColor, false, false);
 		}
 	}
+}
+
+void UCampusLoop1RuntimeSubsystem::ResetLoop2StealthPickupState()
+{
+	UWorld* World = GetWorld();
+	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (UCampusInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UCampusInventoryComponent>() : nullptr)
+	{
+		while (Inventory->RemoveItem(CampusLoop2PasswordNoteItemId))
+		{
+		}
+		while (Inventory->RemoveItem(CampusLoop2ClassroomKeyItemId))
+		{
+		}
+	}
+
+	if (!Loop2CabinetDoorActor)
+	{
+		Loop2CabinetDoorActor = FindLoop2CabinetDoorActor();
+	}
+	if (Loop2CabinetDoorActor)
+	{
+		Loop2CabinetDoorComponent = Loop2CabinetDoorActor->FindComponentByClass<UCampusDoorComponent>();
+		if (Loop2CabinetDoorComponent)
+		{
+			Loop2CabinetDoorComponent->SetOpen(false);
+			Loop2CabinetDoorComponent->SetComponentTickEnabled(false);
+		}
+		Loop2CabinetDoorActor->SetActorLocationAndRotation(CampusLoop2CabinetDoorClosedLocation, CampusLoop2CabinetDoorClosedRotation, false, nullptr, ETeleportType::TeleportPhysics);
+		Loop2CabinetDoorActor->SetActorHiddenInGame(false);
+		Loop2CabinetDoorActor->SetActorEnableCollision(true);
+	}
+
+	Loop2PasswordNoteActor = nullptr;
+	Loop2PasswordNoteInteractable = nullptr;
+	Loop2PasswordNotePickup = nullptr;
+	EnsureLoop2PasswordNoteInteraction();
+	if (bHasLoop2PasswordNoteInitialTransform && Loop2PasswordNoteActor)
+	{
+		Loop2PasswordNoteActor->SetActorTransform(Loop2PasswordNoteInitialTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		Loop2PasswordNoteActor->SetActorHiddenInGame(false);
+		Loop2PasswordNoteActor->SetActorEnableCollision(true);
+	}
+	if (Loop2PasswordNotePickup)
+	{
+		Loop2PasswordNotePickup->CancelPickup();
+	}
+
+	Loop2PlacedKeyActor = nullptr;
+	Loop2PlacedKeyInteractable = nullptr;
+	Loop2PlacedKeyPickup = nullptr;
+	EnsureLoop2PlacedKeyInteraction();
+	if (bHasLoop2PlacedKeyInitialTransform && Loop2PlacedKeyActor)
+	{
+		Loop2PlacedKeyActor->SetActorTransform(Loop2PlacedKeyInitialTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		Loop2PlacedKeyActor->SetActorHiddenInGame(false);
+		Loop2PlacedKeyActor->SetActorEnableCollision(true);
+	}
+	if (Loop2PlacedKeyPickup)
+	{
+		Loop2PlacedKeyPickup->CancelPickup();
+	}
+
+	EnsureLoop2CabinetInteraction();
+	RefreshLoop2PlacedKeyAvailability();
 }
 
 void UCampusLoop1RuntimeSubsystem::StopActiveChaser()
@@ -1378,6 +1444,12 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 	}
 
 	Loop2PasswordNoteActor = FindLoop2PasswordNoteActor();
+	const bool bUsingPlacedPasswordNote = Loop2PasswordNoteActor != nullptr;
+	if (bUsingPlacedPasswordNote && !bHasLoop2PasswordNoteInitialTransform)
+	{
+		Loop2PasswordNoteInitialTransform = Loop2PasswordNoteActor->GetActorTransform();
+		bHasLoop2PasswordNoteInitialTransform = true;
+	}
 	if (!Loop2PasswordNoteActor)
 	{
 		UWorld* World = GetWorld();
@@ -1388,7 +1460,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 		}
 
 		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.Name = FName(CampusLoop2PasswordNoteActorName);
 		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AStaticMeshActor* NoteMeshActor = World->SpawnActor<AStaticMeshActor>(CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, SpawnParameters);
 		if (!NoteMeshActor)
@@ -1397,6 +1468,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 		}
 
 		Loop2PasswordNoteActor = NoteMeshActor;
+		NoteMeshActor->Tags.AddUnique(FName(CampusLoop2PasswordNoteActorName));
 		NoteMeshActor->SetActorScale3D(CampusLoop2PasswordNoteScale);
 		if (UStaticMeshComponent* MeshComponent = NoteMeshActor->GetStaticMeshComponent())
 		{
@@ -1409,7 +1481,10 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 
 	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
 	Loop2PasswordNoteActor->SetActorEnableCollision(true);
-	PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
+	if (!bUsingPlacedPasswordNote)
+	{
+		PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
+	}
 
 	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
 	if (!Loop2PasswordNoteInteractable)
@@ -1547,6 +1622,11 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 {
 	Loop2PlacedKeyActor = FindLoop2PlacedKeyActor();
 	const bool bUsingPlacedArtKey = Loop2PlacedKeyActor != nullptr;
+	if (bUsingPlacedArtKey && !bHasLoop2PlacedKeyInitialTransform)
+	{
+		Loop2PlacedKeyInitialTransform = Loop2PlacedKeyActor->GetActorTransform();
+		bHasLoop2PlacedKeyInitialTransform = true;
+	}
 	if (!Loop2PlacedKeyActor)
 	{
 		if (UStaticMesh* KeyMesh = LoadObject<UStaticMesh>(nullptr, CampusLoop2PlacedKeyMeshPath))
@@ -3067,6 +3147,11 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PlacedKeyActor() const
 
 		const FString ActorName = Actor->GetName();
 		const FString ActorLabel = Actor->GetActorNameOrLabel();
+		if (Actor->Tags.Contains(FName(CampusLoop2RuntimePlacedKeyActorName)))
+		{
+			return Actor;
+		}
+
 		if (ActorName.Equals(CampusLoop2RuntimePlacedKeyActorName, ESearchCase::IgnoreCase) || ActorLabel.Equals(CampusLoop2RuntimePlacedKeyActorName, ESearchCase::IgnoreCase))
 		{
 			return Actor;
@@ -3102,7 +3187,6 @@ AActor* UCampusLoop1RuntimeSubsystem::SpawnLoop2PlacedKeyActor(UStaticMesh* KeyM
 	}
 
 	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.Name = FName(CampusLoop2RuntimePlacedKeyActorName);
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AStaticMeshActor* KeyActor = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, SpawnParameters);
 	if (!KeyActor)
@@ -3166,6 +3250,11 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PasswordNoteActor() const
 		if (!Actor)
 		{
 			continue;
+		}
+
+		if (Actor->Tags.Contains(FName(CampusLoop2PasswordNoteActorName)))
+		{
+			return Actor;
 		}
 
 		if (Actor->GetName().Equals(CampusLoop2PasswordNoteActorName) || Actor->GetActorNameOrLabel().Equals(CampusLoop2PasswordNoteActorName))

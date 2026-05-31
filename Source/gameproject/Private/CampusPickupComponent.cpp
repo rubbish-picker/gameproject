@@ -126,6 +126,19 @@ bool UCampusPickupComponent::Pickup(AActor* Picker)
 	return true;
 }
 
+void UCampusPickupComponent::CancelPickup()
+{
+	bPickupInProgress = false;
+	PickupElapsedSeconds = 0.0f;
+	PendingPicker = nullptr;
+	SetComponentTickEnabled(false);
+	if (AActor* Owner = GetOwner())
+	{
+		Owner->SetActorEnableCollision(true);
+	}
+	RefreshInteractionText();
+}
+
 void UCampusPickupComponent::HandleInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
 {
 	Pickup(InteractingActor);

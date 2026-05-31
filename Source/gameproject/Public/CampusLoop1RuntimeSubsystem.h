@@ -78,6 +78,7 @@ private:
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
 	void ResetPlayerFromTeacherVision();
+	void ResetLoop2StealthPickupState();
 	void StopActiveChaser();
 	void SetLoop1CameraView() const;
 	void RestorePlayerCameraView() const;
@@ -199,6 +200,8 @@ private:
 	FVector LastTeacherPivotLocation = FVector::ZeroVector;
 	FVector LastTeacherBeamLocation = FVector::ZeroVector;
 	FVector LastTeacherMeshBoundsOrigin = FVector::ZeroVector;
+	FTransform Loop2PasswordNoteInitialTransform = FTransform::Identity;
+	FTransform Loop2PlacedKeyInitialTransform = FTransform::Identity;
 	FRotator LastTeacherHeadRotation = FRotator::ZeroRotator;
 	FRotator LastTeacherPivotRotation = FRotator::ZeroRotator;
 	FRotator LastTeacherBeamRotation = FRotator::ZeroRotator;
@@ -214,6 +217,8 @@ private:
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;
 	bool bTeacherDebugScreenshotRequested = false;
+	bool bHasLoop2PasswordNoteInitialTransform = false;
+	bool bHasLoop2PlacedKeyInitialTransform = false;
 
 	bool bStarted = false;
 };

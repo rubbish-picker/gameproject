@@ -47,6 +47,9 @@ public:
 	bool Pickup(AActor* Picker);
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Pickup")
+	void CancelPickup();
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Pickup")
 	void BindInteractable(UCampusInteractableComponent* Interactable);
 
 protected:
