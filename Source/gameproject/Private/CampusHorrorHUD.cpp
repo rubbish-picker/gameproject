@@ -84,6 +84,8 @@ void ACampusHorrorHUD::DrawHUD()
 		return;
 	}
 
+	DrawTeacherSuspicionScreenEffects();
+
 	const FVector2D Center(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
 
 	if (bDrawCenterDot)
@@ -214,7 +216,38 @@ void ACampusHorrorHUD::DrawTeacherSuspicionMeter()
 	DrawRect(ShadowColor, X + 4.0f, Y + 5.0f, PanelSize, PanelSize);
 	DrawRect(PanelColor, X, Y, PanelSize, PanelSize);
 	DrawRingProgress(X + PanelSize * 0.5f, Y + PanelSize * 0.5f, 32.0f, Ratio, TrackColor, FillColor);
-	DrawEyeIcon(X + 21.0f, Y + 22.0f, 34.0f / 32.0f, EyeColor);
+	const float EyeScale = (34.0f / 32.0f) * FMath::Lerp(0.95f, 1.12f, FMath::Max(Ratio, Pulse * Ratio));
+	const float EyeSize = 32.0f * EyeScale;
+	DrawEyeIcon(X + PanelSize * 0.5f - EyeSize * 0.5f, Y + PanelSize * 0.5f - EyeSize * 0.5f, EyeScale, EyeColor);
+}
+
+void ACampusHorrorHUD::DrawTeacherSuspicionScreenEffects()
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const UCampusLoop1RuntimeSubsystem* LoopRuntime = World ? World->GetSubsystem<UCampusLoop1RuntimeSubsystem>() : nullptr;
+	if (!LoopRuntime || !LoopRuntime->ShouldShowTeacherSuspicionUI())
+	{
+		return;
+	}
+
+	const float Ratio = LoopRuntime->GetTeacherSuspicionRatio();
+	if (Ratio <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const float Pulse = World ? (FMath::Sin(World->GetTimeSeconds() * 10.0f) + 1.0f) * 0.5f : 0.0f;
+	const float Tension = FMath::Pow(Ratio, 0.72f);
+	const float DeathFlashInput = FMath::Clamp((Ratio - 0.94f) / 0.06f, 0.0f, 1.0f);
+	const float DeathFlash = DeathFlashInput * DeathFlashInput * (3.0f - 2.0f * DeathFlashInput);
+	const float FullAlpha = FMath::Clamp(0.035f + Tension * 0.46f + DeathFlash * 0.25f, 0.0f, 0.78f);
+
+	DrawRect(FLinearColor(0.72f, 0.0f, 0.0f, FullAlpha), 0.0f, 0.0f, Canvas->ClipX, Canvas->ClipY);
 }
 
 void ACampusHorrorHUD::DrawInventoryPrompt(const ACampusHorrorPlayerCharacter* PlayerCharacter)

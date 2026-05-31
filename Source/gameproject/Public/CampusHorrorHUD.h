@@ -90,6 +90,7 @@ private:
 	UStaticMesh* FindPreviewStaticMesh(const AActor* SourceActor, TArray<UMaterialInterface*>& OutMaterials, FBoxSphereBounds& OutBounds) const;
 	void DrawInventoryKeyIcon(float X, float Y, float Size, const FLinearColor& Color);
 	void DrawInventoryPaperIcon(float X, float Y, float Size, const FLinearColor& Color);
+	void DrawTeacherSuspicionScreenEffects();
 	void DrawKeyIcon(float X, float Y, float Scale, const FLinearColor& Color);
 	void DrawPaperIcon(float X, float Y, float Scale, const FLinearColor& Color);
 	void DrawEyeIcon(float X, float Y, float Scale, const FLinearColor& Color);

@@ -180,18 +180,14 @@ constexpr float CampusLoop2TeacherVisualTeleportSlack = 35.0f;
 constexpr float CampusLoop2TeacherOrientationMismatchDegrees = 8.0f;
 constexpr float CampusLoop2TeacherGameplayDirectionMismatchDegrees = 5.0f;
 constexpr float CampusLoop2TeacherConeMismatchDegrees = 3.0f;
-constexpr float CampusLoop2TeacherInitialGraceSeconds = 1.5f;
+constexpr float CampusLoop2TeacherInitialGraceSeconds = 0.15f;
 constexpr float CampusLoop2TeacherResetDelaySeconds = 0.6f;
 constexpr float CampusLoop2TeacherSuspicionGainPerSecond = 0.46f;
 constexpr float CampusLoop2TeacherSuspicionLossPerSecond = 0.32f;
 constexpr float CampusLoop2TeacherSuspicionFadeOutThreshold = 0.015f;
-constexpr float CampusLoop2TeacherVisionConeOpacity = 0.025f;
+constexpr float CampusLoop2TeacherVisionConeOpacity = 0.012f;
 constexpr int32 CampusLoop2TeacherVisionConeSegments = 28;
 const FLinearColor CampusLoop2TeacherVisionConeColor(0.95f, 0.18f, 0.08f, CampusLoop2TeacherVisionConeOpacity);
-constexpr float CampusLoop2TeacherVisionFloorOpacity = 0.115f;
-constexpr int32 CampusLoop2TeacherVisionFloorSegments = 36;
-constexpr float CampusLoop2TeacherVisionFloorHeightOffset = 3.0f;
-const FLinearColor CampusLoop2TeacherVisionFloorColor(1.0f, 0.025f, 0.02f, CampusLoop2TeacherVisionFloorOpacity);
 const TCHAR* CampusLoop2TeacherVisionConeMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent");
 const FLinearColor CampusLoop3LightColor(0.72f, 0.78f, 0.92f, 1.0f);
 constexpr float CampusLoop3LightIntensityMultiplier = 0.92f;
@@ -262,62 +258,6 @@ static void CampusBuildLoop2TeacherVisionConeMesh(UProceduralMeshComponent* Cone
 	ConeComponent->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, VertexColors, Tangents, false);
 }
 
-static void CampusBuildLoop2TeacherVisionFloorMesh(UProceduralMeshComponent* FloorComponent, AActor* TeacherActor, USceneComponent* VisionPivot)
-{
-	if (!FloorComponent || !TeacherActor)
-	{
-		return;
-	}
-
-	const FTransform VisionTransform = VisionPivot ? VisionPivot->GetComponentTransform() : TeacherActor->GetActorTransform();
-	const FVector OriginSource = VisionTransform.GetLocation();
-	const float FloorZ = TeacherActor->GetActorLocation().Z - CampusLoop2TeacherCapsuleHalfHeight + CampusLoop2TeacherVisionFloorHeightOffset;
-	const FVector OriginWorld(OriginSource.X, OriginSource.Y, FloorZ);
-	const FTransform FloorTransform = FloorComponent->GetComponentTransform();
-	const int32 SegmentCount = FMath::Max(8, CampusLoop2TeacherVisionFloorSegments);
-	const float ConeLength = CampusLoop2TeacherDetectionDistance;
-	const float HalfWidth = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherHorizontalAngle * 0.5f)) * ConeLength;
-	const float HalfHeight = FMath::Tan(FMath::DegreesToRadians(CampusLoop2TeacherVerticalAngle * 0.5f)) * ConeLength;
-
-	TArray<FVector> Vertices;
-	Vertices.Reserve(SegmentCount + 2);
-	Vertices.Add(FloorTransform.InverseTransformPosition(OriginWorld));
-	for (int32 SegmentIndex = 0; SegmentIndex <= SegmentCount; ++SegmentIndex)
-	{
-		const float AngleRadians = (static_cast<float>(SegmentIndex) / static_cast<float>(SegmentCount)) * 2.0f * PI;
-		const FVector ConeEndWorld = VisionTransform.TransformPosition(FVector(
-			ConeLength,
-			FMath::Cos(AngleRadians) * HalfWidth,
-			FMath::Sin(AngleRadians) * HalfHeight));
-		const FVector ProjectedEndWorld(ConeEndWorld.X, ConeEndWorld.Y, FloorZ);
-		Vertices.Add(FloorTransform.InverseTransformPosition(ProjectedEndWorld));
-	}
-
-	TArray<int32> Triangles;
-	Triangles.Reserve(SegmentCount * 6);
-	for (int32 SegmentIndex = 1; SegmentIndex <= SegmentCount; ++SegmentIndex)
-	{
-		Triangles.Add(0);
-		Triangles.Add(SegmentIndex);
-		Triangles.Add(SegmentIndex + 1);
-		Triangles.Add(SegmentIndex + 1);
-		Triangles.Add(SegmentIndex);
-		Triangles.Add(0);
-	}
-
-	TArray<FVector> Normals;
-	Normals.Init(FVector::UpVector, Vertices.Num());
-	TArray<FVector2D> UVs;
-	UVs.Init(FVector2D::ZeroVector, Vertices.Num());
-	TArray<FLinearColor> VertexColors;
-	VertexColors.Init(CampusLoop2TeacherVisionFloorColor, Vertices.Num());
-	TArray<FProcMeshTangent> Tangents;
-	Tangents.Init(FProcMeshTangent(1.0f, 0.0f, 0.0f), Vertices.Num());
-
-	FloorComponent->ClearAllMeshSections();
-	FloorComponent->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, VertexColors, Tangents, false);
-}
-
 static UProceduralMeshComponent* CampusFindLoop2TeacherVisionConeComponent(AActor* TeacherActor)
 {
 	if (!TeacherActor)
@@ -355,45 +295,6 @@ static UProceduralMeshComponent* CampusEnsureLoop2TeacherVisionConeComponent(AAc
 	}
 
 	return VisionConeComponent;
-}
-
-static UProceduralMeshComponent* CampusFindLoop2TeacherVisionFloorComponent(AActor* TeacherActor)
-{
-	if (!TeacherActor)
-	{
-		return nullptr;
-	}
-
-	TArray<UProceduralMeshComponent*> ExistingVisionFloorComponents;
-	TeacherActor->GetComponents<UProceduralMeshComponent>(ExistingVisionFloorComponents);
-	for (UProceduralMeshComponent* ExistingVisionFloorComponent : ExistingVisionFloorComponents)
-	{
-		if (ExistingVisionFloorComponent && ExistingVisionFloorComponent->GetFName() == FName(TEXT("Loop2TeacherVisionFloor")))
-		{
-			return ExistingVisionFloorComponent;
-		}
-	}
-
-	return nullptr;
-}
-
-static UProceduralMeshComponent* CampusEnsureLoop2TeacherVisionFloorComponent(AActor* TeacherActor)
-{
-	if (!TeacherActor)
-	{
-		return nullptr;
-	}
-
-	UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(TeacherActor);
-	if (!VisionFloorComponent)
-	{
-		VisionFloorComponent = NewObject<UProceduralMeshComponent>(TeacherActor, TEXT("Loop2TeacherVisionFloor"));
-		VisionFloorComponent->SetupAttachment(TeacherActor->GetRootComponent());
-		VisionFloorComponent->RegisterComponent();
-		TeacherActor->AddInstanceComponent(VisionFloorComponent);
-	}
-
-	return VisionFloorComponent;
 }
 
 static void CampusApplyLoop2TeacherVisionMaterial(UProceduralMeshComponent* MeshComponent, const FLinearColor& Color, float Opacity)
@@ -1802,6 +1703,15 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 			LegacyStaticMeshComponent->DestroyComponent();
 		}
 	}
+	TArray<UProceduralMeshComponent*> RuntimeVisionMeshComponents;
+	LoopTeacherActor->GetComponents<UProceduralMeshComponent>(RuntimeVisionMeshComponents);
+	for (UProceduralMeshComponent* RuntimeVisionMeshComponent : RuntimeVisionMeshComponents)
+	{
+		if (RuntimeVisionMeshComponent && RuntimeVisionMeshComponent->GetFName() == FName(TEXT("Loop2TeacherVisionFloor")))
+		{
+			RuntimeVisionMeshComponent->DestroyComponent();
+		}
+	}
 	LoopTeacherVisionDetector = LoopTeacherActor->FindComponentByClass<UCampusVisionDetectorComponent>();
 	if (!LoopTeacherVisionDetector)
 	{
@@ -1906,24 +1816,6 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		}
 	}
 
-	UProceduralMeshComponent* VisionFloorComponent = CampusEnsureLoop2TeacherVisionFloorComponent(LoopTeacherActor);
-	if (VisionFloorComponent)
-	{
-		VisionFloorComponent->AttachToComponent(LoopTeacherActor->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		CampusBuildLoop2TeacherVisionFloorMesh(VisionFloorComponent, LoopTeacherActor, LoopTeacherVisionPivot);
-		VisionFloorComponent->SetMobility(EComponentMobility::Movable);
-		VisionFloorComponent->SetRelativeLocation(FVector::ZeroVector);
-		VisionFloorComponent->SetRelativeRotation(FRotator::ZeroRotator);
-		VisionFloorComponent->SetRelativeScale3D(FVector::OneVector);
-		VisionFloorComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		VisionFloorComponent->SetGenerateOverlapEvents(false);
-		VisionFloorComponent->SetCastShadow(false);
-		VisionFloorComponent->SetHiddenInGame(false, true);
-		VisionFloorComponent->SetVisibility(true, true);
-		VisionFloorComponent->TranslucencySortPriority = 4;
-		CampusApplyLoop2TeacherVisionMaterial(VisionFloorComponent, CampusLoop2TeacherVisionFloorColor, CampusLoop2TeacherVisionFloorOpacity);
-	}
-
 	LogLoop2TeacherState(TEXT("setup"));
 	LogLoop2TeacherConeDiagnostics(TEXT("setup"));
 	LogLoop2TeacherSelfTest(TEXT("setup"));
@@ -1955,10 +1847,6 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 	if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
 	{
 		VisionConeComponent->SetVisibility(false, true);
-	}
-	if (UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(LoopTeacherActor))
-	{
-		VisionFloorComponent->SetVisibility(false, true);
 	}
 
 	if (LoopTeacherActor)
@@ -2052,10 +1940,6 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
 	LastTeacherProcessedFrameCounter = GFrameCounter;
 	UpdateLoop2TeacherPatrol(DeltaTime);
 	UpdateLoop2TeacherVisionPivotTransform(TEXT("sweep"));
-	if (UProceduralMeshComponent* VisionFloorComponent = CampusFindLoop2TeacherVisionFloorComponent(LoopTeacherActor))
-	{
-		CampusBuildLoop2TeacherVisionFloorMesh(VisionFloorComponent, LoopTeacherActor, LoopTeacherVisionPivot);
-	}
 	DrawLoop2TeacherDebugAxes();
 	const float TimeSinceTeacherVisionActivated = World ? World->TimeSeconds - TeacherVisionActivatedTime : 0.0f;
 	if (!bTeacherDebugScreenshotRequested

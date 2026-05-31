@@ -242,27 +242,30 @@ bool UCampusVisionDetectorComponent::IsPointInsideVisionCone(const FVector& EyeL
 	}
 
 	const FVector Forward = GetVisionForwardVector();
+	const USceneComponent* OriginComponent = VisionOriginComponent.Get();
+	const FVector Right = OriginComponent ? OriginComponent->GetRightVector().GetSafeNormal() : GetOwner()->GetActorRightVector().GetSafeNormal();
+	const FVector Up = OriginComponent ? OriginComponent->GetUpVector().GetSafeNormal() : GetOwner()->GetActorUpVector().GetSafeNormal();
 	const FVector DirectionToTarget = ToTarget.GetSafeNormal();
-	if (Forward.IsNearlyZero() || DirectionToTarget.IsNearlyZero())
+	if (Forward.IsNearlyZero() || Right.IsNearlyZero() || Up.IsNearlyZero() || DirectionToTarget.IsNearlyZero())
 	{
 		return false;
 	}
 
-	const FVector FlatForward = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
-	const FVector FlatDirectionToTarget = FVector(DirectionToTarget.X, DirectionToTarget.Y, 0.0f).GetSafeNormal();
-	if (FlatForward.IsNearlyZero() || FlatDirectionToTarget.IsNearlyZero())
+	const float ForwardDot = FVector::DotProduct(DirectionToTarget, Forward);
+	if (ForwardDot <= KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
 
+	const float HorizontalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Right), ForwardDot));
+	const float VerticalAngleRadians = FMath::Abs(FMath::Atan2(FVector::DotProduct(DirectionToTarget, Up), ForwardDot));
 	const float HalfHorizontalAngleRadians = FMath::DegreesToRadians(HorizontalAngleDegrees * 0.5f);
-	if (FVector::DotProduct(FlatForward, FlatDirectionToTarget) < FMath::Cos(HalfHorizontalAngleRadians))
+	const float HalfVerticalAngleRadians = FMath::DegreesToRadians(VerticalAngleDegrees * 0.5f);
+	if (HorizontalAngleRadians > HalfHorizontalAngleRadians)
 	{
 		return false;
 	}
 
-	const float VerticalAngleRadians = FMath::Abs(FMath::Atan2(ToTarget.Z, FVector(ToTarget.X, ToTarget.Y, 0.0f).Size()));
-	const float HalfVerticalAngleRadians = FMath::DegreesToRadians(VerticalAngleDegrees * 0.5f);
 	return VerticalAngleRadians <= HalfVerticalAngleRadians;
 }
 
