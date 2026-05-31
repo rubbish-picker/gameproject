@@ -1298,6 +1298,11 @@ void UCampusLoop1RuntimeSubsystem::ResetLoop2StealthPickupState()
 	{
 		Loop2PlacedKeyPickup->CancelPickup();
 	}
+	if (Loop2PlacedKeyInteractable)
+	{
+		Loop2PlacedKeyInteractable->InteractionText = NSLOCTEXT("CampusHorror", "PlacedKeyPickupInteractionText", "拾取钥匙");
+		Loop2PlacedKeyInteractable->bCanInteract = false;
+	}
 
 	EnsureLoop2CabinetInteraction();
 	RefreshLoop2PlacedKeyAvailability();
@@ -2622,6 +2627,11 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 	{
 		PlaceActorVisualBottomAtFloor(Loop2PlacedKeyActor, CampusLoop2CabinetKeyLocation, CampusLoop2CabinetKeyRotation, CampusLoop2CabinetKeyScale, CampusLoop2PickupFloorZ);
 	}
+	if (!bHasLoop2PlacedKeyInitialTransform)
+	{
+		Loop2PlacedKeyInitialTransform = Loop2PlacedKeyActor->GetActorTransform();
+		bHasLoop2PlacedKeyInitialTransform = true;
+	}
 	UE_LOG(LogTemp, Warning, TEXT("Campus Loop2 key placed actor=%s location=%s rotation=%s scale=%s hidden=%d collision=%d."),
 		*Loop2PlacedKeyActor->GetName(),
 		*Loop2PlacedKeyActor->GetActorLocation().ToString(),
@@ -2660,7 +2670,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PlacedKeyInteraction()
 		Loop2PlacedKeyPickup->InteractionText = NSLOCTEXT("CampusHorror", "PlacedKeyPickupInteractionTextAlt", "拾取钥匙");
 		Loop2PlacedKeyPickup->ItemId = CampusLoop2ClassroomKeyItemId;
 		Loop2PlacedKeyPickup->Count = 1;
-		Loop2PlacedKeyPickup->bDestroyOwnerAfterPickup = true;
+		Loop2PlacedKeyPickup->bDestroyOwnerAfterPickup = false;
 		Loop2PlacedKeyPickup->PickupFlyArcHeight = 0.0f;
 		Loop2PlacedKeyPickup->BindInteractable(Loop2PlacedKeyInteractable);
 	}

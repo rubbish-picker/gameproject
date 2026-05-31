@@ -198,6 +198,10 @@ void UCampusPickupComponent::CompletePickup()
 			Owner->Destroy();
 		}
 	}
+	else if (AActor* Owner = GetOwner())
+	{
+		Owner->SetActorEnableCollision(false);
+	}
 }
 
 FVector UCampusPickupComponent::ResolvePickupTargetVisualCenter(AActor* Picker) const

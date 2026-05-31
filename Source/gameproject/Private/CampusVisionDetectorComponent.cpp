@@ -56,6 +56,12 @@ bool CampusVisionShouldIgnoreSmallOccluder(const FHitResult& Hit)
 		return false;
 	}
 
+	const AActor* HitActor = Hit.GetActor();
+	if (HitComponent->bHiddenInGame || (HitActor && HitActor->IsHidden()))
+	{
+		return true;
+	}
+
 	const FVector Extent = HitComponent->Bounds.BoxExtent;
 	const float MaxHorizontalExtent = FMath::Max(Extent.X, Extent.Y);
 	const float Height = Extent.Z * 2.0f;
