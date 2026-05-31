@@ -96,6 +96,9 @@ private:
 	void HandleLoop2CabinetOpened(AActor* InteractingActor);
 
 	UFUNCTION()
+	void HandleLoop2PasswordNotePickedUp(AActor* Picker, FName ItemId);
+
+	UFUNCTION()
 	void HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
@@ -120,6 +123,9 @@ private:
 	void UpdateLoop2EarringSound();
 	void StopLoop2EarringSound();
 	void FadeOutLoop2EarringSound(float FadeOutDuration);
+	void StartLoop2Bgm();
+	void StopLoop2Bgm();
+	void UpdateLoop2BgmLayer2();
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
@@ -127,6 +133,7 @@ private:
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
 	void EnsureLoop1ExamEntryInteraction();
 	void DisableLoop1ExamEntryInteraction();
+	void EnsureLoop1TeacherIdle();
 	void EnsureLoop2Actors();
 	void EnsureLoop2PasswordNoteInteraction();
 	void EnsureLoop2CabinetInteraction();
@@ -227,7 +234,19 @@ private:
 	TObjectPtr<USoundBase> Loop2LampFlashSound;
 
 	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2BgmLayer1Sound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop2BgmLayer2Sound;
+
+	UPROPERTY()
 	TObjectPtr<UAudioComponent> Loop2EarringAudioComponent;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Loop2BgmLayer1AudioComponent;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Loop2BgmLayer2AudioComponent;
 
 	UPROPERTY()
 	FVector CachedPlayerStartLocation;
@@ -272,6 +291,8 @@ private:
 	bool bTeacherCurrentlySeesPlayer = false;
 	bool bTeacherResetQueued = false;
 	bool bLoop2BreakSoundPlayed = false;
+	bool bLoop2BgmLayer2Active = false;
+	float Loop2BgmLayer2CurrentVolume = 0.0f;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;

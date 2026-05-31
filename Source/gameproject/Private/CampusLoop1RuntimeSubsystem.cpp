@@ -44,6 +44,7 @@
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 
@@ -157,9 +158,17 @@ const TCHAR* CampusLoop2CabinetDoorSoundPath = TEXT("/Game/Sound/doormetal.doorm
 const TCHAR* CampusLoop2BreakSoundPath = TEXT("/Game/Sound/break.break");
 const TCHAR* CampusLoop2EarringSoundPath = TEXT("/Game/Sound/earring.earring");
 const TCHAR* CampusLoop2LampFlashSoundPath = TEXT("/Game/Sound/flash.flash");
+const TCHAR* CampusLoop2BgmLayer1SoundPath = TEXT("/Game/Music/loop2layer1.loop2layer1");
+const TCHAR* CampusLoop2BgmLayer2SoundPath = TEXT("/Game/Music/loop2layer2.loop2layer2");
 constexpr float CampusLoop2LampFlashVolume = 0.62f;
 constexpr float CampusLoop2LampFlashChance = 0.45f;
 constexpr float CampusLoop2LampFlashMinInterval = 0.85f;
+constexpr float CampusLoop2BgmLayer1Volume = 0.72f;
+constexpr float CampusLoop2BgmLayer2Volume = 0.20f;
+constexpr float CampusLoop2BgmLayer2KeepAliveVolume = 0.001f;
+constexpr float CampusLoop2BgmLayer2FadeUpSpeed = 3.8f;
+constexpr float CampusLoop2BgmLayer2FadeDownSpeed = 5.5f;
+constexpr float CampusLoop2BgmLayerFadeSeconds = 0.35f;
 constexpr float CampusLoop2EarringBaseVolume = 2.0f;
 constexpr float CampusLoop2EarringNearFullExtraVolume = 2.35f;
 constexpr float CampusLoop2EarringNearFullStartRatio = 0.55f;
@@ -810,6 +819,26 @@ void UCampusLoop1RuntimeSubsystem::HandleLoop2CabinetOpened(AActor* InteractingA
 		Loop2PlacedKeyInteractable ? TEXT("Valid") : TEXT("None"));
 }
 
+void UCampusLoop1RuntimeSubsystem::HandleLoop2PasswordNotePickedUp(AActor* Picker, FName ItemId)
+{
+	(void)Picker;
+	if (ItemId != CampusLoop2PasswordNoteItemId)
+	{
+		return;
+	}
+
+	if (Loop2PasswordNoteActor)
+	{
+		Loop2PasswordNoteActor->SetActorHiddenInGame(true);
+		Loop2PasswordNoteActor->SetActorEnableCollision(false);
+	}
+	if (Loop2PasswordNoteInteractable)
+	{
+		Loop2PasswordNoteInteractable->bCanInteract = false;
+		Loop2PasswordNoteInteractable->InteractionText = FText::GetEmpty();
+	}
+}
+
 bool UCampusLoop1RuntimeSubsystem::ShouldRunInWorld(const UWorld& InWorld) const
 {
 	if (InWorld.WorldType != EWorldType::PIE && InWorld.WorldType != EWorldType::Game)
@@ -858,20 +887,24 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
+			StopLoop2Bgm();
 			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
 			ResetPlayerToLoopStart();
 			RestoreGameInput();
 			EnsureLoop1ExamEntryInteraction();
+			EnsureLoop1TeacherIdle();
 			break;
 		case ECampusLoopState::Loop2_StealthChase:
 			StopActiveChaser();
 			DisableLoop1ExamEntryInteraction();
+			ResetLoop2StealthPickupState();
 			EnsureLoop2Actors();
 			EnsureLoop2TeacherVision();
 			ApplyLoop2LightingPreset();
 			EnsureLoop2LampLights();
 			PlayLoop2BreakSound();
+			StartLoop2Bgm();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop3_DreamBreak:
@@ -879,6 +912,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			DisableLoop1ExamEntryInteraction();
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
+			StopLoop2Bgm();
 			bLoop2BreakSoundPlayed = false;
 			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
@@ -898,6 +932,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
+			StopLoop2Bgm();
 			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
 			RestoreGameInput();
@@ -905,6 +940,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 		case ECampusLoopState::Loop2_StealthChase:
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
+			StopLoop2Bgm();
 			ApplyLoop2LightingPreset();
 			StopLoop2LampFlicker();
 			StartHallwayEscape();
@@ -914,6 +950,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			StopActiveChaser();
 			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
+			StopLoop2Bgm();
 			bLoop2BreakSoundPlayed = false;
 			StopLoop2LampFlicker();
 			ApplyLightingPreset(CampusLoop3LightColor, CampusLoop3LightIntensityMultiplier);
@@ -1024,6 +1061,47 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop1ExamEntryInteraction()
 	}
 }
 
+void UCampusLoop1RuntimeSubsystem::EnsureLoop1TeacherIdle()
+{
+	LoopTeacherActor = EnsureLoop2TeacherActor();
+	if (!LoopTeacherActor)
+	{
+		return;
+	}
+
+	LoopTeacherActor->SetActorHiddenInGame(false);
+	LoopTeacherActor->SetActorEnableCollision(true);
+	LoopTeacherActor->SetActorLocationAndRotation(CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation), CampusLoop2TeacherInitialRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	LoopTeacherActor->SetActorScale3D(CampusLoop2TeacherScale);
+
+	if (LoopTeacherVisionDetector)
+	{
+		LoopTeacherVisionDetector->StopDetection();
+	}
+	if (LoopTeacherVisionBeam)
+	{
+		LoopTeacherVisionBeam->SetVisibility(false, true);
+	}
+	if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+	{
+		VisionConeComponent->SetVisibility(false, true);
+	}
+	if (USkeletalMeshComponent* MeshComponent = LoopTeacherActor->FindComponentByClass<USkeletalMeshComponent>())
+	{
+		if (UAnimSequence* IdleAnimation = LoadObject<UAnimSequence>(nullptr, CampusLoop2TeacherLookAroundAnimPath))
+		{
+			MeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			MeshComponent->PlayAnimation(IdleAnimation, true);
+			MeshComponent->SetPlayRate(1.0f);
+		}
+	}
+
+	bLoop2TeacherVisionActive = false;
+	bTeacherCurrentlySeesPlayer = false;
+	bTeacherResetQueued = false;
+	TeacherSuspicion = 0.0f;
+}
+
 void UCampusLoop1RuntimeSubsystem::HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable)
 {
 	(void)InteractingActor;
@@ -1072,6 +1150,7 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 	TeacherSuspicion = 0.0f;
 	TeacherResetQueuedTime = 0.0f;
 	FadeOutLoop2EarringSound(CampusLoop2EarringResetFadeOutSeconds);
+	UpdateLoop2BgmLayer2();
 	ResetLoop2StealthPickupState();
 
 	UWorld* World = GetWorld();
@@ -1803,6 +1882,95 @@ void UCampusLoop1RuntimeSubsystem::FadeOutLoop2EarringSound(float FadeOutDuratio
 	}
 }
 
+void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!Loop2BgmLayer1Sound)
+	{
+		Loop2BgmLayer1Sound = LoadObject<USoundBase>(nullptr, CampusLoop2BgmLayer1SoundPath);
+		if (USoundWave* Layer1Wave = Cast<USoundWave>(Loop2BgmLayer1Sound))
+		{
+			Layer1Wave->bLooping = true;
+		}
+	}
+	if (!Loop2BgmLayer2Sound)
+	{
+		Loop2BgmLayer2Sound = LoadObject<USoundBase>(nullptr, CampusLoop2BgmLayer2SoundPath);
+		if (USoundWave* Layer2Wave = Cast<USoundWave>(Loop2BgmLayer2Sound))
+		{
+			Layer2Wave->bLooping = true;
+		}
+	}
+
+	if (Loop2BgmLayer1Sound && (!Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()))
+	{
+		Loop2BgmLayer1AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer1Sound, CampusLoop2BgmLayer1Volume, 1.0f, 0.0f, nullptr, false, false);
+		if (Loop2BgmLayer1AudioComponent)
+		{
+			Loop2BgmLayer1AudioComponent->bIsUISound = false;
+			Loop2BgmLayer1AudioComponent->bAllowSpatialization = false;
+			Loop2BgmLayer1AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer1Volume);
+		}
+	}
+
+	if (Loop2BgmLayer2Sound && !Loop2BgmLayer2AudioComponent)
+	{
+		Loop2BgmLayer2AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer2Sound, CampusLoop2BgmLayer2KeepAliveVolume, 1.0f, 0.0f, nullptr, false, false);
+		if (Loop2BgmLayer2AudioComponent)
+		{
+			Loop2BgmLayer2AudioComponent->bIsUISound = false;
+			Loop2BgmLayer2AudioComponent->bAllowSpatialization = false;
+			Loop2BgmLayer2CurrentVolume = 0.0f;
+			Loop2BgmLayer2AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer2KeepAliveVolume);
+		}
+	}
+	UpdateLoop2BgmLayer2();
+}
+
+void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
+{
+	if (Loop2BgmLayer1AudioComponent)
+	{
+		Loop2BgmLayer1AudioComponent->FadeOut(CampusLoop2BgmLayerFadeSeconds, 0.0f);
+		Loop2BgmLayer1AudioComponent = nullptr;
+	}
+	if (Loop2BgmLayer2AudioComponent)
+	{
+		Loop2BgmLayer2AudioComponent->FadeOut(CampusLoop2BgmLayerFadeSeconds, 0.0f);
+		Loop2BgmLayer2AudioComponent = nullptr;
+	}
+	bLoop2BgmLayer2Active = false;
+	Loop2BgmLayer2CurrentVolume = 0.0f;
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
+{
+	const bool bShouldPlayLayer2 = bTeacherCurrentlySeesPlayer && !bTeacherResetQueued;
+	bLoop2BgmLayer2Active = bShouldPlayLayer2;
+	if (!Loop2BgmLayer2AudioComponent)
+	{
+		return;
+	}
+
+	if (!Loop2BgmLayer2AudioComponent->IsPlaying())
+	{
+		Loop2BgmLayer2AudioComponent->Play();
+	}
+
+	const UWorld* World = GetWorld();
+	const float DeltaTime = FMath::Clamp(World ? World->GetDeltaSeconds() : 0.02f, 0.0f, 0.1f);
+	const float Intensity = FMath::Clamp(TeacherSuspicion, 0.0f, 1.0f);
+	const float TargetVolume = bLoop2BgmLayer2Active ? CampusLoop2BgmLayer2Volume * FMath::Lerp(0.35f, 1.0f, Intensity) : 0.0f;
+	const float FadeSpeed = TargetVolume > Loop2BgmLayer2CurrentVolume ? CampusLoop2BgmLayer2FadeUpSpeed : CampusLoop2BgmLayer2FadeDownSpeed;
+	Loop2BgmLayer2CurrentVolume = FMath::FInterpTo(Loop2BgmLayer2CurrentVolume, TargetVolume, DeltaTime, FadeSpeed);
+	Loop2BgmLayer2AudioComponent->SetVolumeMultiplier(FMath::Max(Loop2BgmLayer2CurrentVolume, CampusLoop2BgmLayer2KeepAliveVolume));
+}
+
 void UCampusLoop1RuntimeSubsystem::EnsureLoop2VisionFog()
 {
 	UWorld* World = GetWorld();
@@ -1976,7 +2144,8 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 	{
 		if (AActor* ExistingNote = FindLoop2PasswordNoteActor())
 		{
-			ExistingNote->Destroy();
+			ExistingNote->SetActorHiddenInGame(true);
+			ExistingNote->SetActorEnableCollision(false);
 		}
 		Loop2PasswordNoteActor = nullptr;
 		Loop2PasswordNoteInteractable = nullptr;
@@ -1985,6 +2154,13 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 	}
 
 	Loop2PasswordNoteActor = FindLoop2PasswordNoteActor();
+	const bool bUsingPlacedPasswordNote = Loop2PasswordNoteActor != nullptr;
+	if (bUsingPlacedPasswordNote && !bHasLoop2PasswordNoteInitialTransform)
+	{
+		Loop2PasswordNoteActor->Tags.AddUnique(FName(CampusLoop2PasswordNoteActorName));
+		Loop2PasswordNoteInitialTransform = Loop2PasswordNoteActor->GetActorTransform();
+		bHasLoop2PasswordNoteInitialTransform = true;
+	}
 	if (!Loop2PasswordNoteActor)
 	{
 		UWorld* World = GetWorld();
@@ -2019,9 +2195,33 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 		MeshComponent->SetMobility(EComponentMobility::Movable);
 	}
 
+	UBoxComponent* InteractionBox = FindObject<UBoxComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteInteractionBounds"));
+	if (!InteractionBox)
+	{
+		InteractionBox = NewObject<UBoxComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteInteractionBounds"));
+		InteractionBox->RegisterComponent();
+		Loop2PasswordNoteActor->AddInstanceComponent(InteractionBox);
+		InteractionBox->AttachToComponent(Loop2PasswordNoteActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	}
+	if (InteractionBox)
+	{
+		InteractionBox->SetMobility(EComponentMobility::Movable);
+		InteractionBox->SetBoxExtent(FVector(70.0f, 55.0f, 42.0f));
+		InteractionBox->SetRelativeLocation(FVector(0.0f, 0.0f, 28.0f));
+		InteractionBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
+		InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+		InteractionBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		InteractionBox->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+		InteractionBox->SetHiddenInGame(true);
+	}
+
 	Loop2PasswordNoteActor->SetActorHiddenInGame(false);
 	Loop2PasswordNoteActor->SetActorEnableCollision(true);
-	PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
+	if (!bUsingPlacedPasswordNote)
+	{
+		PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
+	}
 
 	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
 	if (!Loop2PasswordNoteInteractable)
@@ -2053,8 +2253,10 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 		Loop2PasswordNotePickup->InteractionText = NSLOCTEXT("CampusHorror", "PasswordNotePickupInteractionTextAlt", "拾取纸条");
 		Loop2PasswordNotePickup->ItemId = CampusLoop2PasswordNoteItemId;
 		Loop2PasswordNotePickup->Count = 1;
-		Loop2PasswordNotePickup->bDestroyOwnerAfterPickup = true;
+		Loop2PasswordNotePickup->bDestroyOwnerAfterPickup = false;
 		Loop2PasswordNotePickup->PickupFlyArcHeight = 0.0f;
+		Loop2PasswordNotePickup->OnPickedUp.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2PasswordNotePickedUp);
+		Loop2PasswordNotePickup->OnPickedUp.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleLoop2PasswordNotePickedUp);
 		Loop2PasswordNotePickup->BindInteractable(Loop2PasswordNoteInteractable);
 	}
 }
@@ -2371,6 +2573,8 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		bTeacherResetQueued = false;
 		bTeacherDebugScreenshotRequested = false;
 		ResetLoop2TeacherTransformDiagnostics();
+		const FRotator StartAtSweepEdge(TeacherBaseRotation.Pitch, TeacherBaseRotation.Yaw - CampusLoop2TeacherSweepHalfAngleDegrees, TeacherBaseRotation.Roll);
+		LoopTeacherActor->SetActorRotation(StartAtSweepEdge);
 	}
 	LoopTeacherActor->SetActorHiddenInGame(false);
 	LoopTeacherActor->SetActorEnableCollision(true);
@@ -2714,6 +2918,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 	const float ChangeRate = bTeacherCurrentlySeesPlayer ? CampusLoop2TeacherSuspicionGainPerSecond : -CampusLoop2TeacherSuspicionLossPerSecond;
 	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
 	UpdateLoop2EarringSound();
+	UpdateLoop2BgmLayer2();
 	if (TeacherSuspicion < 1.0f)
 	{
 		return;
@@ -3786,6 +3991,11 @@ AActor* UCampusLoop1RuntimeSubsystem::FindLoop2PasswordNoteActor() const
 			continue;
 		}
 
+		if (Actor->Tags.Contains(FName(CampusLoop2PasswordNoteActorName)))
+		{
+			return Actor;
+		}
+
 		if (Actor->GetName().Equals(CampusLoop2PasswordNoteActorName) || Actor->GetActorNameOrLabel().Equals(CampusLoop2PasswordNoteActorName))
 		{
 			return Actor;
@@ -3977,6 +4187,7 @@ void UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted(AActor* TargetActo
 	}
 
 	bTeacherCurrentlySeesPlayer = true;
+	UpdateLoop2BgmLayer2();
 	LogLoop2TeacherState(TEXT("spotted"), TargetActor);
 }
 
@@ -3991,5 +4202,6 @@ void UCampusLoop1RuntimeSubsystem::HandleTeacherTargetLost(AActor* TargetActor)
 	}
 
 	bTeacherCurrentlySeesPlayer = false;
+	UpdateLoop2BgmLayer2();
 	LogLoop2TeacherState(TEXT("lost"), TargetActor);
 }
