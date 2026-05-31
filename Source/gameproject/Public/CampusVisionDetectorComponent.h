@@ -54,6 +54,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
 	bool bAutoStart;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Vision")
+	bool bDebugVision;
+
 	UPROPERTY(BlueprintAssignable, Category = "Campus Horror|Vision")
 	FCampusTargetSpottedSignature OnTargetSpotted;
 
@@ -72,17 +75,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Vision")
 	AActor* GetVisibleTarget() const { return VisibleTarget; }
 
+	FVector GetEyeLocation() const;
+	FVector GetVisionForwardVector() const;
+	bool IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void EvaluatePlayerPawn();
-	FVector GetEyeLocation() const;
-	FVector GetVisionForwardVector() const;
-	bool IsPointInsideVisionCone(const FVector& EyeLocation, const FVector& TargetLocation) const;
 	bool HasLineOfSightToPoint(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor) const;
 	void BuildTargetSamplePoints(AActor* TargetActor, TArray<FVector>& OutSamplePoints) const;
+	void DescribePointVisibility(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor, FString& OutReason) const;
 
 	FTimerHandle DetectionTimerHandle;
 

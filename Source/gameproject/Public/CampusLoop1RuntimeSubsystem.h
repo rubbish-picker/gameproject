@@ -17,7 +17,9 @@ class UPointLightComponent;
 class USkyLightComponent;
 class USpotLightComponent;
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
+class AExponentialHeightFog;
 
 UCLASS()
 class GAMEPROJECT_API UCampusLoop1RuntimeSubsystem : public UWorldSubsystem
@@ -84,6 +86,7 @@ private:
 	void RestoreBaseLighting();
 	void ApplyLightingPreset(const FLinearColor& LightColor, float IntensityMultiplier);
 	void ApplyLoop2LightingPreset();
+	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
@@ -97,6 +100,15 @@ private:
 	void DisableLoop2TeacherVision();
 	void UpdateLoop2TeacherSweep();
 	void UpdateLoop2TeacherSuspicion(float DeltaTime);
+	void UpdateLoop2TeacherPatrol(float DeltaTime);
+	void UpdateLoop2TeacherVisionPivotTransform(const TCHAR* Context);
+	void PrepareLoop2TeacherDebugSideScreenshot();
+	void RestoreLoop2TeacherDebugSideScreenshotCamera();
+	void LogLoop2TeacherState(const TCHAR* Context, AActor* TargetActor = nullptr) const;
+	void LogLoop2TeacherConeDiagnostics(const TCHAR* Context, AActor* TargetActor = nullptr);
+	void LogLoop2TeacherSelfTest(const TCHAR* Context);
+	void DrawLoop2TeacherDebugAxes() const;
+	void ResetLoop2TeacherTransformDiagnostics();
 	AActor* EnsureLoop2TeacherActor();
 	USceneComponent* EnsureLoop2TeacherVisionPivot();
 	void PlaceActorVisualBottomAtFloor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation, const FVector& TargetScale, float FloorZ) const;
@@ -104,6 +116,7 @@ private:
 	bool PlayerHasLoop2Item(FName ItemId) const;
 	AActor* FindLoop2PasswordNoteActor() const;
 	AActor* FindLoop2PlacedKeyActor() const;
+	AActor* SpawnLoop2PlacedKeyActor(UStaticMesh* KeyMesh) const;
 	AActor* FindLoop2CabinetDoorActor() const;
 	void FindLoop2PlacedDoorActors(TArray<AActor*>& OutDoorActors) const;
 	AActor* FindLoopTeacherActor() const;
@@ -128,6 +141,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> LoopTeacherVisionPivot;
+
+	UPROPERTY()
+	TObjectPtr<AExponentialHeightFog> Loop2VisionFog;
 
 	UPROPERTY()
 	TObjectPtr<AActor> Loop2PlacedKeyActor;
@@ -173,14 +189,34 @@ private:
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
+	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
-	float TeacherCurrentSweepYaw = 0.0f;
-	float TeacherSweepDirection = 1.0f;
 	float TeacherVisionActivatedTime = 0.0f;
 	float TeacherSuspicion = 0.0f;
 	float TeacherResetQueuedTime = 0.0f;
+	float LastTeacherDiagnosticsLogTime = 0.0f;
+	FVector LastTeacherSweepEndLocation = FVector::ZeroVector;
+	FRotator LastTeacherSweepEndRotation = FRotator::ZeroRotator;
+	FVector TeacherSweepFrameStartLocation = FVector::ZeroVector;
+	FVector LastTeacherHeadLocation = FVector::ZeroVector;
+	FVector LastTeacherPivotLocation = FVector::ZeroVector;
+	FVector LastTeacherBeamLocation = FVector::ZeroVector;
+	FVector LastTeacherMeshBoundsOrigin = FVector::ZeroVector;
+	FRotator LastTeacherHeadRotation = FRotator::ZeroRotator;
+	FRotator LastTeacherPivotRotation = FRotator::ZeroRotator;
+	FRotator LastTeacherBeamRotation = FRotator::ZeroRotator;
+	float LastTeacherSweepEndTime = 0.0f;
+	float LastTeacherVisualDiagnosticsTime = 0.0f;
+	uint64 LastTeacherSweepFrameCounter = 0;
+	uint64 LastTeacherProcessedFrameCounter = 0;
+	int32 TeacherSweepsThisFrame = 0;
+	bool bTeacherPatrolMovingForward = true;
 	bool bTeacherCurrentlySeesPlayer = false;
 	bool bTeacherResetQueued = false;
+	bool bLoop2TeacherVisionActive = false;
+	bool bHasLastTeacherSweepEndTransform = false;
+	bool bHasLastTeacherVisualDiagnostics = false;
+	bool bTeacherDebugScreenshotRequested = false;
 
 	bool bStarted = false;
 };

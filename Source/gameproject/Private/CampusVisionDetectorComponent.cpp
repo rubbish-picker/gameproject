@@ -2,10 +2,51 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+
+namespace
+{
+float CampusVisionHorizontalAngleBetween(const FVector& A, const FVector& B)
+{
+	const FVector FlatA(A.X, A.Y, 0.0f);
+	const FVector FlatB(B.X, B.Y, 0.0f);
+	if (FlatA.IsNearlyZero() || FlatB.IsNearlyZero())
+	{
+		return 999.0f;
+	}
+
+	return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(FlatA.GetSafeNormal(), FlatB.GetSafeNormal()), -1.0f, 1.0f)));
+}
+
+const USpotLightComponent* CampusFindTeacherVisionBeam(const AActor* Owner)
+{
+	if (!Owner)
+	{
+		return nullptr;
+	}
+
+	TArray<USpotLightComponent*> SpotLights;
+	Owner->GetComponents<USpotLightComponent>(SpotLights);
+	for (const USpotLightComponent* SpotLight : SpotLights)
+	{
+		if (SpotLight && SpotLight->GetFName() == FName(TEXT("Loop2TeacherVisionBeam")))
+		{
+			return SpotLight;
+		}
+	}
+
+	return nullptr;
+}
+
+FVector CampusTeacherVisionBeamVisualForward(const USpotLightComponent* BeamComponent)
+{
+	return BeamComponent ? BeamComponent->GetForwardVector().GetSafeNormal() : FVector::ZeroVector;
+}
+}
 
 UCampusVisionDetectorComponent::UCampusVisionDetectorComponent()
 	: DetectionDistance(900.0f)
@@ -20,6 +61,7 @@ UCampusVisionDetectorComponent::UCampusVisionDetectorComponent()
 	, CrouchedEyePointLowerAmount(18.0f)
 	, CrouchedBodySampleHeightAlpha(0.22f)
 	, bAutoStart(true)
+	, bDebugVision(false)
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }
@@ -44,6 +86,7 @@ void UCampusVisionDetectorComponent::StartDetection()
 {
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(DetectionTimerHandle);
 		World->GetTimerManager().SetTimer(DetectionTimerHandle, this, &UCampusVisionDetectorComponent::EvaluatePlayerPawn, DetectionInterval, true);
 	}
 }
@@ -68,16 +111,73 @@ bool UCampusVisionDetectorComponent::IsTargetVisible(AActor* TargetActor) const
 	const FVector EyeLocation = GetEyeLocation();
 	TArray<FVector> SamplePoints;
 	BuildTargetSamplePoints(TargetActor, SamplePoints);
+	FString DebugReason;
 	for (const FVector& SamplePoint : SamplePoints)
 	{
+		if (bDebugVision)
+		{
+			FString SampleReason;
+			DescribePointVisibility(EyeLocation, SamplePoint, TargetActor, SampleReason);
+			DebugReason += SampleReason;
+		}
+
 		if (!IsPointInsideVisionCone(EyeLocation, SamplePoint))
 		{
 			continue;
 		}
 		if (!bRequireLineOfSight || HasLineOfSightToPoint(EyeLocation, SamplePoint, TargetActor))
 		{
+			if (bDebugVision)
+			{
+				const USpotLightComponent* VisionBeam = CampusFindTeacherVisionBeam(Owner);
+				const FVector BeamVisualForward = CampusTeacherVisionBeamVisualForward(VisionBeam);
+				const float VisualForwardDelta = VisionBeam ? CampusVisionHorizontalAngleBetween(GetVisionForwardVector(), BeamVisualForward) : 999.0f;
+				const bool bVisualConeMismatch = !VisionBeam || VisualForwardDelta > 3.0f || FMath::Abs(VisionBeam->OuterConeAngle * 2.0f - HorizontalAngleDegrees) > 3.0f || FMath::Abs(VisionBeam->AttenuationRadius - DetectionDistance) > 1.0f;
+				UE_LOG(LogTemp, Warning, TEXT("Campus Vision visible visualConeMismatch=%d owner=%s target=%s eye=%s forward=%s origin=%s beam=%s beamForward=%s visualForwardDelta=%.1f detectorH=%.1f detectorV=%.1f detectorDist=%.1f beamOuter=%.1f beamRadius=%.1f samples=%d %s"),
+					bVisualConeMismatch,
+					*Owner->GetName(),
+					*TargetActor->GetName(),
+					*EyeLocation.ToString(),
+					*GetVisionForwardVector().ToString(),
+					VisionOriginComponent ? *VisionOriginComponent->GetName() : TEXT("OwnerEyeOffset"),
+					VisionBeam ? *VisionBeam->GetName() : TEXT("None"),
+					VisionBeam ? *BeamVisualForward.ToString() : TEXT("None"),
+					VisualForwardDelta,
+					HorizontalAngleDegrees,
+					VerticalAngleDegrees,
+					DetectionDistance,
+					VisionBeam ? VisionBeam->OuterConeAngle : -1.0f,
+					VisionBeam ? VisionBeam->AttenuationRadius : -1.0f,
+					SamplePoints.Num(),
+					*DebugReason);
+			}
 			return true;
 		}
+	}
+
+	if (bDebugVision)
+	{
+		const USpotLightComponent* VisionBeam = CampusFindTeacherVisionBeam(Owner);
+		const FVector BeamVisualForward = CampusTeacherVisionBeamVisualForward(VisionBeam);
+		const float VisualForwardDelta = VisionBeam ? CampusVisionHorizontalAngleBetween(GetVisionForwardVector(), BeamVisualForward) : 999.0f;
+		const bool bVisualConeMismatch = !VisionBeam || VisualForwardDelta > 3.0f || FMath::Abs(VisionBeam->OuterConeAngle * 2.0f - HorizontalAngleDegrees) > 3.0f || FMath::Abs(VisionBeam->AttenuationRadius - DetectionDistance) > 1.0f;
+		UE_LOG(LogTemp, Warning, TEXT("Campus Vision blocked visualConeMismatch=%d owner=%s target=%s eye=%s forward=%s origin=%s beam=%s beamForward=%s visualForwardDelta=%.1f detectorH=%.1f detectorV=%.1f detectorDist=%.1f beamOuter=%.1f beamRadius=%.1f samples=%d %s"),
+			bVisualConeMismatch,
+			*Owner->GetName(),
+			*TargetActor->GetName(),
+			*EyeLocation.ToString(),
+			*GetVisionForwardVector().ToString(),
+			VisionOriginComponent ? *VisionOriginComponent->GetName() : TEXT("OwnerEyeOffset"),
+			VisionBeam ? *VisionBeam->GetName() : TEXT("None"),
+			VisionBeam ? *BeamVisualForward.ToString() : TEXT("None"),
+			VisualForwardDelta,
+			HorizontalAngleDegrees,
+			VerticalAngleDegrees,
+			DetectionDistance,
+			VisionBeam ? VisionBeam->OuterConeAngle : -1.0f,
+			VisionBeam ? VisionBeam->AttenuationRadius : -1.0f,
+			SamplePoints.Num(),
+			*DebugReason);
 	}
 
 	return false;
@@ -186,6 +286,63 @@ bool UCampusVisionDetectorComponent::HasLineOfSightToPoint(const FVector& EyeLoc
 
 	AActor* HitActor = Hit.GetActor();
 	return HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
+}
+
+void UCampusVisionDetectorComponent::DescribePointVisibility(const FVector& EyeLocation, const FVector& TargetLocation, const AActor* TargetActor, FString& OutReason) const
+{
+	const AActor* Owner = GetOwner();
+	const UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		OutReason += TEXT("[no owner/world] ");
+		return;
+	}
+
+	const FVector ToTarget = TargetLocation - EyeLocation;
+	const FVector Forward = GetVisionForwardVector();
+	const FVector DirectionToTarget = ToTarget.GetSafeNormal();
+	const FVector FlatForward = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
+	const FVector FlatDirectionToTarget = FVector(DirectionToTarget.X, DirectionToTarget.Y, 0.0f).GetSafeNormal();
+	const float Distance = ToTarget.Size();
+	const float HorizontalAngle = (!FlatForward.IsNearlyZero() && !FlatDirectionToTarget.IsNearlyZero())
+		? FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(FlatForward, FlatDirectionToTarget), -1.0f, 1.0f)))
+		: 999.0f;
+	const float VerticalAngle = FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(ToTarget.Z, FVector(ToTarget.X, ToTarget.Y, 0.0f).Size())));
+	const bool bInside = IsPointInsideVisionCone(EyeLocation, TargetLocation);
+	const USpotLightComponent* VisionBeam = CampusFindTeacherVisionBeam(Owner);
+	const FVector BeamVisualForward = CampusTeacherVisionBeamVisualForward(VisionBeam);
+	const float VisualForwardDelta = VisionBeam ? CampusVisionHorizontalAngleBetween(Forward, BeamVisualForward) : 999.0f;
+	const bool bVisualConeMismatch = !VisionBeam || VisualForwardDelta > 3.0f || FMath::Abs(VisionBeam->OuterConeAngle * 2.0f - HorizontalAngleDegrees) > 3.0f || FMath::Abs(VisionBeam->AttenuationRadius - DetectionDistance) > 1.0f;
+
+	FString LineOfSightText = TEXT("los=off");
+	if (bRequireLineOfSight)
+	{
+		FHitResult Hit;
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CampusVisionDetectorDebug), false, Owner);
+		QueryParams.AddIgnoredActor(Owner);
+		const bool bHit = World->LineTraceSingleByChannel(Hit, EyeLocation, TargetLocation, TraceChannel, QueryParams);
+		const AActor* HitActor = bHit ? Hit.GetActor() : nullptr;
+		const bool bClear = !bHit || HitActor == TargetActor || (HitActor && TargetActor && HitActor->IsAttachedTo(TargetActor));
+		LineOfSightText = FString::Printf(TEXT("los=%s hit=%s hitPoint=%s"),
+			bClear ? TEXT("clear") : TEXT("blocked"),
+			HitActor ? *HitActor->GetActorNameOrLabel() : TEXT("None"),
+			bHit ? *Hit.ImpactPoint.ToString() : TEXT("None"));
+	}
+
+	OutReason += FString::Printf(TEXT("[point=%s dist=%.1f/%.1f h=%.1f/%.1f v=%.1f/%.1f inside=%d visualConeMismatch=%d visualForwardDelta=%.1f beamOuter=%.1f beamRadius=%.1f %s] "),
+		*TargetLocation.ToString(),
+		Distance,
+		DetectionDistance,
+		HorizontalAngle,
+		HorizontalAngleDegrees * 0.5f,
+		VerticalAngle,
+		VerticalAngleDegrees * 0.5f,
+		bInside,
+		bVisualConeMismatch,
+		VisualForwardDelta,
+		VisionBeam ? VisionBeam->OuterConeAngle : -1.0f,
+		VisionBeam ? VisionBeam->AttenuationRadius : -1.0f,
+		*LineOfSightText);
 }
 
 void UCampusVisionDetectorComponent::BuildTargetSamplePoints(AActor* TargetActor, TArray<FVector>& OutSamplePoints) const
