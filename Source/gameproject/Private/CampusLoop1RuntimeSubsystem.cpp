@@ -176,6 +176,9 @@ const TCHAR* CampusLoop2LampFlashSoundPath = TEXT("/Game/Sound/flash.flash");
 const TCHAR* CampusLoop2BgmLayer1SoundPath = TEXT("/Game/Music/loop2layer1.loop2layer1");
 const TCHAR* CampusLoop2BgmLayer2SoundPath = TEXT("/Game/Music/loop2layer2.loop2layer2");
 const TCHAR* CampusLoop2BgmLayer3SoundPath = TEXT("/Game/Music/loop2layer3.loop2layer3");
+const TCHAR* CampusLoop1ExamStartBellSoundPath = TEXT("/Game/Sound/exam_start_bell.exam_start_bell");
+const TCHAR* CampusLoop1ExamEndBellSoundPath = TEXT("/Game/Sound/exam_end_bell.exam_end_bell");
+const TCHAR* CampusLoop1ExamWritingSoundPath = TEXT("/Game/Sound/writing_sound.writing_sound");
 constexpr float CampusLoop2LampFlashVolume = 0.62f;
 constexpr float CampusLoop2LampFlashChance = 0.45f;
 constexpr float CampusLoop2LampFlashMinInterval = 0.85f;
@@ -795,6 +798,17 @@ void UCampusLoop1RuntimeSubsystem::StartExam()
 	ActiveWidget->OnExamFailed.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleExamFailed);
 	ActiveWidget->AddToViewport(80);
 	ActiveWidget->SetRetryMode(bLoop1ExamRetryPending);
+	if (!bLoop1ExamRetryPending)
+	{
+		if (USoundBase* ExamStartBellSound = LoadExamBellSound(Loop1ExamStartBellSound, CampusLoop1ExamStartBellSoundPath, TEXT("exam start bell")))
+		{
+			UGameplayStatics::PlaySound2D(World, ExamStartBellSound);
+		}
+	}
+	ActiveWidget->SetExamBellSounds(
+		nullptr,
+		LoadExamBellSound(Loop1ExamEndBellSound, CampusLoop1ExamEndBellSoundPath, TEXT("exam end bell")));
+	ActiveWidget->SetWritingSound(LoadExamBellSound(Loop1ExamWritingSound, CampusLoop1ExamWritingSoundPath, TEXT("exam writing sound")));
 	ActiveWidget->StartExam(CampusLoop1StepCount, CampusLoop1TimeLimitSeconds);
 
 	FInputModeUIOnly InputMode;
@@ -1896,6 +1910,20 @@ void UCampusLoop1RuntimeSubsystem::PlayLoop2BreakSound()
 
 	UGameplayStatics::PlaySound2D(World, Loop2BreakSound);
 	bLoop2BreakSoundPlayed = true;
+}
+
+USoundBase* UCampusLoop1RuntimeSubsystem::LoadExamBellSound(TObjectPtr<USoundBase>& CachedSound, const TCHAR* SoundPath, const TCHAR* LogName)
+{
+	if (!CachedSound)
+	{
+		CachedSound = LoadObject<USoundBase>(nullptr, SoundPath);
+		if (!CachedSound)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Campus Loop1 failed to load %s: %s."), LogName, SoundPath);
+		}
+	}
+
+	return CachedSound;
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2EarringSound()

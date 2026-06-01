@@ -12,6 +12,7 @@ class UOverlay;
 class UOverlaySlot;
 class UProgressBar;
 class USizeBox;
+class USoundBase;
 class UTextBlock;
 class UVerticalBox;
 
@@ -45,6 +46,8 @@ public:
 	void StopExam();
 
 	void SetRetryMode(bool bInRetryMode);
+	void SetExamBellSounds(USoundBase* InStartBellSound, USoundBase* InEndBellSound);
+	void SetWritingSound(USoundBase* InWritingSound);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -183,6 +186,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> StartExamButtonText;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> StartBellSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> EndBellSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> WritingSound;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UOverlay>> ExamButtonRoots;

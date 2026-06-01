@@ -123,6 +123,7 @@ private:
 	void UpdateLoop2LampFlicker();
 	void StopLoop2LampFlicker();
 	void PlayLoop2BreakSound();
+	USoundBase* LoadExamBellSound(TObjectPtr<USoundBase>& CachedSound, const TCHAR* SoundPath, const TCHAR* LogName);
 	void UpdateLoop2EarringSound();
 	void StopLoop2EarringSound();
 	void FadeOutLoop2EarringSound(float FadeOutDuration);
@@ -251,6 +252,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USoundBase> Loop2BgmLayer3Sound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop1ExamStartBellSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop1ExamEndBellSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> Loop1ExamWritingSound;
 
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> Loop2EarringAudioComponent;

@@ -16,6 +16,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateBrush.h"
 
@@ -271,6 +272,17 @@ void UCampusLoop1ExamWidget::SetRetryMode(bool bInRetryMode)
 	UpdateDisplay();
 }
 
+void UCampusLoop1ExamWidget::SetExamBellSounds(USoundBase* InStartBellSound, USoundBase* InEndBellSound)
+{
+	StartBellSound = InStartBellSound;
+	EndBellSound = InEndBellSound;
+}
+
+void UCampusLoop1ExamWidget::SetWritingSound(USoundBase* InWritingSound)
+{
+	WritingSound = InWritingSound;
+}
+
 void UCampusLoop1ExamWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -506,6 +518,11 @@ void UCampusLoop1ExamWidget::CompleteCurrentPrompt()
 		return;
 	}
 
+	if (WritingSound)
+	{
+		UGameplayStatics::PlaySound2D(this, WritingSound);
+	}
+
 	ResetInteractionState();
 	++CurrentStep;
 	if (CurrentStep >= StepCount)
@@ -531,6 +548,11 @@ void UCampusLoop1ExamWidget::RegisterMistake()
 
 void UCampusLoop1ExamWidget::CompleteExam()
 {
+	if (EndBellSound)
+	{
+		UGameplayStatics::PlaySound2D(this, EndBellSound);
+	}
+
 	bRunning = false;
 	bShowingOutcome = true;
 	bSucceeded = true;
@@ -549,6 +571,11 @@ void UCampusLoop1ExamWidget::CompleteExam()
 
 void UCampusLoop1ExamWidget::FailExam()
 {
+	if (EndBellSound)
+	{
+		UGameplayStatics::PlaySound2D(this, EndBellSound);
+	}
+
 	bRunning = false;
 	bShowingOutcome = true;
 	bSucceeded = false;
