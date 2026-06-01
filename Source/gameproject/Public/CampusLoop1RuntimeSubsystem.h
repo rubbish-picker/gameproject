@@ -130,6 +130,7 @@ private:
 	void StartLoop2HallwayBgm();
 	void StopLoop2Bgm();
 	void UpdateLoop2Bgm();
+	void RestartLoop2BgmLoop();
 	float GetLoop2BgmPlaybackOffset() const;
 	void UpdateLoop2BgmLayer2();
 	void UpdateLoop2BgmLayer3();
