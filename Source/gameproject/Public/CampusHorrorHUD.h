@@ -74,6 +74,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
 	void HideNarration();
 
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
+	void SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds = 0.0f, float FadeDurationSeconds = 0.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
+	void ClearGuideText();
+
 	void CacheInventoryIconFromActor(FName ItemId, AActor* SourceActor);
 
 protected:
@@ -81,6 +87,7 @@ protected:
 
 private:
 	void DrawCenteredText(const FString& Text, float Y, const FLinearColor& Color);
+	void DrawGuideText();
 	void DrawInteractionPrompt(const FString& Text, const FVector2D& Center);
 	void DrawInventoryPrompt(const ACampusHorrorPlayerCharacter* PlayerCharacter);
 	void DrawTeacherSuspicionMeter();
@@ -99,6 +106,12 @@ private:
 	FText ActiveNarrationText;
 	FLinearColor ActiveNarrationColor;
 	FTimerHandle NarrationTimerHandle;
+
+	FText ActiveGuideText;
+	FLinearColor ActiveGuideTextColor;
+	float GuideTextStartTimeSeconds = -1.0f;
+	float GuideTextVisibleDurationSeconds = 0.0f;
+	float GuideTextFadeDurationSeconds = 0.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> ClassroomKeyIconRenderTarget;

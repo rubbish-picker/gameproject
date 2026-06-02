@@ -32,6 +32,7 @@ ACampusHorrorHUD::ACampusHorrorHUD()
 	, InventoryPromptBottomMargin(44.0f)
 	, NarrationTextVerticalOffset(120.0f)
 	, ActiveNarrationColor(FLinearColor::White)
+	, ActiveGuideTextColor(FLinearColor(1.0f, 0.94f, 0.72f, 1.0f))
 	, bClassroomKeyIconCaptured(false)
 {
 }
@@ -58,6 +59,30 @@ void ACampusHorrorHUD::HideNarration()
 	{
 		World->GetTimerManager().ClearTimer(NarrationTimerHandle);
 	}
+}
+
+void ACampusHorrorHUD::SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds, float FadeDurationSeconds)
+{
+	ActiveGuideText = Text;
+	ActiveGuideTextColor = Color;
+	if (UWorld* World = GetWorld())
+	{
+		GuideTextStartTimeSeconds = World->GetTimeSeconds();
+	}
+	else
+	{
+		GuideTextStartTimeSeconds = -1.0f;
+	}
+	GuideTextVisibleDurationSeconds = FMath::Max(0.0f, VisibleDurationSeconds);
+	GuideTextFadeDurationSeconds = FMath::Max(0.0f, FadeDurationSeconds);
+}
+
+void ACampusHorrorHUD::ClearGuideText()
+{
+	ActiveGuideText = FText::GetEmpty();
+	GuideTextStartTimeSeconds = -1.0f;
+	GuideTextVisibleDurationSeconds = 0.0f;
+	GuideTextFadeDurationSeconds = 0.0f;
 }
 
 void ACampusHorrorHUD::CacheInventoryIconFromActor(FName ItemId, AActor* SourceActor)
@@ -107,10 +132,11 @@ void ACampusHorrorHUD::DrawHUD()
 
 	DrawInventoryPrompt(PlayerCharacter);
 	DrawTeacherSuspicionMeter();
+	DrawGuideText();
 
 	if (!ActiveNarrationText.IsEmpty())
 	{
-		DrawCenteredText(ActiveNarrationText.ToString(), Canvas->ClipY - NarrationTextVerticalOffset, ActiveNarrationColor);
+		DrawCenteredText(ActiveNarrationText.ToString(), (Canvas->ClipY * 0.5f) - 24.0f, ActiveNarrationColor);
 	}
 }
 
@@ -121,11 +147,66 @@ void ACampusHorrorHUD::DrawCenteredText(const FString& Text, float Y, const FLin
 		return;
 	}
 
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = GEngine->GetLargeFont();
+	const float TextScale = 2.0f;
 	float TextWidth = 0.0f;
 	float TextHeight = 0.0f;
-	GetTextSize(Text, TextWidth, TextHeight, Font, 1.0f);
-	DrawText(Text, Color, (Canvas->ClipX - TextWidth) * 0.5f, Y, Font, 1.0f);
+	GetTextSize(Text, TextWidth, TextHeight, Font, TextScale);
+	DrawText(Text, Color, (Canvas->ClipX - TextWidth) * 0.5f, Y - (TextHeight * 0.5f), Font, TextScale);
+}
+
+void ACampusHorrorHUD::DrawGuideText()
+{
+	if (!Canvas || !GEngine || ActiveGuideText.IsEmpty())
+	{
+		return;
+	}
+
+	float GuideAlpha = 1.0f;
+	if (const UWorld* World = GetWorld())
+	{
+		if (GuideTextStartTimeSeconds >= 0.0f && GuideTextFadeDurationSeconds > 0.0f)
+		{
+			const float ElapsedSeconds = World->GetTimeSeconds() - GuideTextStartTimeSeconds;
+			if (ElapsedSeconds >= GuideTextVisibleDurationSeconds)
+			{
+				const float FadeElapsedSeconds = ElapsedSeconds - GuideTextVisibleDurationSeconds;
+				if (FadeElapsedSeconds >= GuideTextFadeDurationSeconds)
+				{
+					ClearGuideText();
+					return;
+				}
+
+				GuideAlpha = 1.0f - (FadeElapsedSeconds / GuideTextFadeDurationSeconds);
+			}
+		}
+	}
+
+	const FString Text = ActiveGuideText.ToString();
+	UFont* Font = GEngine->GetMediumFont();
+	const float TextScale = 1.0f;
+	float TextWidth = 0.0f;
+	float TextHeight = 0.0f;
+	GetTextSize(Text, TextWidth, TextHeight, Font, TextScale);
+
+	const float PaddingX = 16.0f;
+	const float PaddingY = 10.0f;
+	const float X = 42.0f;
+	const float Y = Canvas->ClipY - 132.0f;
+	FLinearColor ShadowColor(0.0f, 0.0f, 0.0f, 0.42f);
+	FLinearColor PanelColor(0.02f, 0.018f, 0.016f, 0.50f);
+	FLinearColor BorderColor(1.0f, 0.76f, 0.26f, 0.70f);
+	FLinearColor TextColor = ActiveGuideTextColor;
+	ShadowColor.A *= GuideAlpha;
+	PanelColor.A *= GuideAlpha;
+	BorderColor.A *= GuideAlpha;
+	TextColor.A *= GuideAlpha;
+
+	DrawRect(ShadowColor, X + 3.0f, Y + 4.0f, TextWidth + PaddingX * 2.0f, TextHeight + PaddingY * 2.0f);
+	DrawRect(BorderColor, X - 1.0f, Y - 1.0f, TextWidth + PaddingX * 2.0f + 2.0f, TextHeight + PaddingY * 2.0f + 2.0f);
+	DrawRect(PanelColor, X, Y, TextWidth + PaddingX * 2.0f, TextHeight + PaddingY * 2.0f);
+	DrawText(Text, ShadowColor, X + PaddingX + 2.0f, Y + PaddingY + 2.0f, Font, TextScale);
+	DrawText(Text, TextColor, X + PaddingX, Y + PaddingY, Font, TextScale);
 }
 
 void ACampusHorrorHUD::DrawInteractionPrompt(const FString& Text, const FVector2D& Center)

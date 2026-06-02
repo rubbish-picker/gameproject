@@ -318,6 +318,7 @@ private:
 	bool bTeacherPatrolMovingForward = true;
 	bool bTeacherCurrentlySeesPlayer = false;
 	bool bTeacherResetQueued = false;
+	bool bLoop2CrouchHintShown = false;
 	bool bLoop2BreakSoundPlayed = false;
 	bool bLoop2BgmLayer2Active = false;
 	bool bLoop2BgmLayer3Active = false;

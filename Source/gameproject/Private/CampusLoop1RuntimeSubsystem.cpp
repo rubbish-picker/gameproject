@@ -4,6 +4,7 @@
 #include "CampusLoop1ExamTuningActor.h"
 #include "CampusChaserCharacter.h"
 #include "CampusDoorComponent.h"
+#include "CampusHorrorHUD.h"
 #include "CampusHorrorPlayerCharacter.h"
 #include "CampusInteractableComponent.h"
 #include "CampusInventoryComponent.h"
@@ -964,6 +965,24 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 	if (MapName.Contains(TEXT("inclassroom")))
 	{
 		ApplyClassroomTraversalCollision();
+		if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			if (ACampusHorrorHUD* CampusHUD = PlayerController->GetHUD<ACampusHorrorHUD>())
+			{
+				if (LoopState == ECampusLoopState::Loop1_Normal)
+				{
+					CampusHUD->SetGuideText(FText::FromString(TEXT("\u8003\u8bd5\u5373\u5c06\u5f00\u59cb \u8bf7\u8003\u751f\u5c3d\u5feb\u56de\u5230\u5ea7\u4f4d")), FLinearColor(1.0f, 0.92f, 0.58f, 1.0f), 5.0f, 1.2f);
+				}
+				else if (LoopState == ECampusLoopState::Loop2_StealthChase)
+				{
+					CampusHUD->ShowNarration(FText::FromString(TEXT("\u8bbe\u6cd5\u9003\u79bb\u8fd9\u4e2a\u6559\u5ba4")), 4.0f, FLinearColor(1.0f, 0.08f, 0.04f, 1.0f));
+				}
+				else
+				{
+					CampusHUD->ClearGuideText();
+				}
+			}
+		}
 		switch (LoopState)
 		{
 		case ECampusLoopState::Loop1_Normal:
@@ -1010,6 +1029,20 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 
 	if (MapName.Contains(TEXT("zoulang")))
 	{
+		if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			if (ACampusHorrorHUD* CampusHUD = PlayerController->GetHUD<ACampusHorrorHUD>())
+			{
+				if (LoopState == ECampusLoopState::Loop2_StealthChase)
+				{
+					CampusHUD->ShowNarration(FText::FromString(TEXT("\u8bbe\u6cd5\u9003\u79bb\u8fd9\u4e2a\u6559\u5ba4")), 4.0f, FLinearColor(1.0f, 0.08f, 0.04f, 1.0f));
+				}
+				else
+				{
+					CampusHUD->ClearGuideText();
+				}
+			}
+		}
 		switch (LoopState)
 		{
 		case ECampusLoopState::Loop1_Normal:
@@ -4501,6 +4534,17 @@ void UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted(AActor* TargetActo
 	}
 
 	bTeacherCurrentlySeesPlayer = true;
+	if (!bLoop2CrouchHintShown)
+	{
+		if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+		{
+			if (ACampusHorrorHUD* CampusHUD = PlayerController->GetHUD<ACampusHorrorHUD>())
+			{
+				CampusHUD->SetGuideText(FText::FromString(TEXT("\u6309\u4f4fC\u952e\u4e0b\u8e72\u8eb2\u907f\u8001\u5e08\u89c6\u7ebf")), FLinearColor(0.72f, 0.92f, 1.0f, 1.0f), 5.0f, 1.2f);
+			}
+		}
+		bLoop2CrouchHintShown = true;
+	}
 	UpdateLoop2BgmLayer2();
 	LogLoop2TeacherState(TEXT("spotted"), TargetActor);
 }
