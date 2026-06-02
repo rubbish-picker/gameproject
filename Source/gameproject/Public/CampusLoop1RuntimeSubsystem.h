@@ -221,6 +221,9 @@ private:
 	TObjectPtr<UCampusPickupComponent> Loop2PasswordNotePickup;
 
 	UPROPERTY()
+	TObjectPtr<UPointLightComponent> Loop2PasswordNoteHintLight;
+
+	UPROPERTY()
 	TObjectPtr<AActor> Loop2CabinetDoorActor;
 
 	UPROPERTY()

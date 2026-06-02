@@ -183,6 +183,10 @@ const TCHAR* CampusLoop1ExamWritingSoundPath = TEXT("/Game/Sound/writing_sound.w
 constexpr float CampusLoop2LampFlashVolume = 0.62f;
 constexpr float CampusLoop2LampFlashChance = 0.45f;
 constexpr float CampusLoop2LampFlashMinInterval = 0.85f;
+const FLinearColor CampusLoop2PasswordNoteHintLightColor(1.0f, 0.055f, 0.025f, 1.0f);
+constexpr float CampusLoop2PasswordNoteHintLightIntensity = 165.0f;
+constexpr float CampusLoop2PasswordNoteHintLightRadius = 95.0f;
+const TCHAR* CampusLoop2PasswordNoteHintConeComponentName = TEXT("Loop2PasswordNoteHintCone");
 constexpr float CampusLoop2BgmLayer1Volume = 0.72f;
 constexpr float CampusLoop2BgmLayer2Volume = 0.34f;
 constexpr float CampusLoop2BgmLayer3Volume = 0.48f;
@@ -915,6 +919,10 @@ void UCampusLoop1RuntimeSubsystem::HandleLoop2PasswordNotePickedUp(AActor* Picke
 	{
 		Loop2PasswordNoteActor->SetActorHiddenInGame(true);
 		Loop2PasswordNoteActor->SetActorEnableCollision(false);
+	}
+	if (Loop2PasswordNoteHintLight)
+	{
+		Loop2PasswordNoteHintLight->SetVisibility(false, true);
 	}
 	if (Loop2PasswordNoteInteractable)
 	{
@@ -1657,6 +1665,7 @@ bool UCampusLoop1RuntimeSubsystem::ShouldKeepLoop2Light(const ULightComponent* L
 
 	return LightComponent == LoopTeacherVisionBeam
 		|| LightComponent == Loop2CabinetHintLight
+		|| LightComponent == Loop2PasswordNoteHintLight
 		|| LightComponent->GetFName() == CampusLoop2LampLightComponentName;
 }
 
@@ -2484,9 +2493,14 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 			ExistingNote->SetActorHiddenInGame(true);
 			ExistingNote->SetActorEnableCollision(false);
 		}
+		if (Loop2PasswordNoteHintLight)
+		{
+			Loop2PasswordNoteHintLight->SetVisibility(false, true);
+		}
 		Loop2PasswordNoteActor = nullptr;
 		Loop2PasswordNoteInteractable = nullptr;
 		Loop2PasswordNotePickup = nullptr;
+		Loop2PasswordNoteHintLight = nullptr;
 		return;
 	}
 
@@ -2558,6 +2572,35 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2PasswordNoteInteraction()
 	if (!bUsingPlacedPasswordNote)
 	{
 		PlaceActorVisualBottomAtFloor(Loop2PasswordNoteActor, CampusLoop2PasswordNoteLocation, CampusLoop2PasswordNoteRotation, CampusLoop2PasswordNoteScale, CampusLoop2PickupFloorZ);
+	}
+
+	if (USpotLightComponent* LegacyHintSpotLight = FindObject<USpotLightComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteHintLight")))
+	{
+		LegacyHintSpotLight->DestroyComponent();
+	}
+	if (UProceduralMeshComponent* LegacyHintConeComponent = FindObject<UProceduralMeshComponent>(Loop2PasswordNoteActor, CampusLoop2PasswordNoteHintConeComponentName))
+	{
+		LegacyHintConeComponent->DestroyComponent();
+	}
+
+	Loop2PasswordNoteHintLight = FindObject<UPointLightComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteHintLight"));
+	if (!Loop2PasswordNoteHintLight)
+	{
+		Loop2PasswordNoteHintLight = NewObject<UPointLightComponent>(Loop2PasswordNoteActor, TEXT("Loop2PasswordNoteHintLight"));
+		Loop2PasswordNoteHintLight->SetMobility(EComponentMobility::Movable);
+		Loop2PasswordNoteHintLight->SetupAttachment(Loop2PasswordNoteActor->GetRootComponent());
+		Loop2PasswordNoteHintLight->RegisterComponent();
+		Loop2PasswordNoteActor->AddInstanceComponent(Loop2PasswordNoteHintLight);
+	}
+	if (Loop2PasswordNoteHintLight)
+	{
+		Loop2PasswordNoteHintLight->SetRelativeLocation(FVector(0.0f, 0.0f, 28.0f));
+		Loop2PasswordNoteHintLight->SetLightColor(CampusLoop2PasswordNoteHintLightColor);
+		Loop2PasswordNoteHintLight->SetIntensity(CampusLoop2PasswordNoteHintLightIntensity);
+		Loop2PasswordNoteHintLight->SetAttenuationRadius(CampusLoop2PasswordNoteHintLightRadius);
+		Loop2PasswordNoteHintLight->SetSourceRadius(18.0f);
+		Loop2PasswordNoteHintLight->SetCastShadows(false);
+		Loop2PasswordNoteHintLight->SetVisibility(true, true);
 	}
 
 	Loop2PasswordNoteInteractable = Loop2PasswordNoteActor->FindComponentByClass<UCampusInteractableComponent>();
@@ -2905,12 +2948,12 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		TeacherVisionActivatedTime = World->TimeSeconds;
 		TeacherSuspicion = 0.0f;
 		TeacherResetQueuedTime = 0.0f;
-		bTeacherPatrolMovingForward = true;
+		bTeacherPatrolMovingForward = false;
 		bTeacherCurrentlySeesPlayer = false;
 		bTeacherResetQueued = false;
 		bTeacherDebugScreenshotRequested = false;
 		ResetLoop2TeacherTransformDiagnostics();
-		const FRotator StartAtSweepEdge(TeacherBaseRotation.Pitch, TeacherBaseRotation.Yaw - CampusLoop2TeacherSweepHalfAngleDegrees, TeacherBaseRotation.Roll);
+		const FRotator StartAtSweepEdge(TeacherBaseRotation.Pitch, TeacherBaseRotation.Yaw + CampusLoop2TeacherSweepHalfAngleDegrees, TeacherBaseRotation.Roll);
 		LoopTeacherActor->SetActorRotation(StartAtSweepEdge);
 	}
 	LoopTeacherActor->SetActorHiddenInGame(false);
