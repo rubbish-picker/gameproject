@@ -61,7 +61,7 @@ void ACampusHorrorHUD::HideNarration()
 	}
 }
 
-void ACampusHorrorHUD::SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds, float FadeDurationSeconds)
+void ACampusHorrorHUD::SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds, float FadeDurationSeconds, float TextScale)
 {
 	ActiveGuideText = Text;
 	ActiveGuideTextColor = Color;
@@ -75,6 +75,7 @@ void ACampusHorrorHUD::SetGuideText(FText Text, FLinearColor Color, float Visibl
 	}
 	GuideTextVisibleDurationSeconds = FMath::Max(0.0f, VisibleDurationSeconds);
 	GuideTextFadeDurationSeconds = FMath::Max(0.0f, FadeDurationSeconds);
+	GuideTextScale = FMath::Max(0.75f, TextScale);
 }
 
 void ACampusHorrorHUD::ClearGuideText()
@@ -83,6 +84,7 @@ void ACampusHorrorHUD::ClearGuideText()
 	GuideTextStartTimeSeconds = -1.0f;
 	GuideTextVisibleDurationSeconds = 0.0f;
 	GuideTextFadeDurationSeconds = 0.0f;
+	GuideTextScale = 1.0f;
 }
 
 void ACampusHorrorHUD::CacheInventoryIconFromActor(FName ItemId, AActor* SourceActor)
@@ -184,7 +186,7 @@ void ACampusHorrorHUD::DrawGuideText()
 
 	const FString Text = ActiveGuideText.ToString();
 	UFont* Font = GEngine->GetMediumFont();
-	const float TextScale = 1.0f;
+	const float TextScale = GuideTextScale;
 	float TextWidth = 0.0f;
 	float TextHeight = 0.0f;
 	GetTextSize(Text, TextWidth, TextHeight, Font, TextScale);

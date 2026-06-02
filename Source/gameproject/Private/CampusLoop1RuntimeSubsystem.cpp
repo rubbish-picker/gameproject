@@ -58,6 +58,12 @@ TAutoConsoleVariable<int32> CVarCampusDebugSkipLoop1(
 	TEXT("Set to 1 to start classroom directly in loop2 for local debugging."),
 	ECVF_Default);
 
+TAutoConsoleVariable<int32> CVarCampusDebugStartHallwayChase(
+	TEXT("campus.DebugStartHallwayChase"),
+	0,
+	TEXT("Set to 1 to open the hallway map and start directly at the chase spawn for local debugging."),
+	ECVF_Default);
+
 TAutoConsoleVariable<int32> CVarCampusDebugLoop2Teacher(
 	TEXT("campus.DebugLoop2Teacher"),
 	0,
@@ -99,6 +105,12 @@ static bool CampusShouldSkipLoop1()
 		|| CampusCommandLineFlagEnabled(TEXT("CampusDebugSkipLoop1"));
 }
 
+static bool CampusShouldStartHallwayChase()
+{
+	return CVarCampusDebugStartHallwayChase.GetValueOnGameThread() != 0
+		|| CampusCommandLineFlagEnabled(TEXT("CampusDebugStartHallwayChase"));
+}
+
 static bool CampusShouldLogLoop2Teacher()
 {
 	return CVarCampusDebugLoop2Teacher.GetValueOnGameThread() != 0
@@ -109,6 +121,11 @@ static bool CampusShouldRunLoop2TeacherSelfTest()
 {
 	return CVarCampusDebugLoop2TeacherSelfTest.GetValueOnGameThread() != 0
 		|| CampusCommandLineFlagEnabled(TEXT("CampusDebugLoop2TeacherSelfTest"));
+}
+
+static bool CampusIsHallwayMap(const UWorld* World)
+{
+	return World && World->GetMapName().Contains(TEXT("zoulang"));
 }
 
 static bool CampusShouldDrawLoop2TeacherVisualAxes()
@@ -224,6 +241,9 @@ constexpr float CampusLoop2LampFlickerMaxScale = 1.0f;
 const FName CampusTraversalCollisionComponentName(TEXT("CampusTraversalCollision"));
 const FName CampusLoop2VisionFogActorName(TEXT("CampusLoop2VisionFog"));
 const TCHAR* CampusLoop2TeacherActorName = TEXT("Loop2TeacherActor");
+const TCHAR* CampusHallwayPreviewTeacherActorName = TEXT("HallwayPreviewTeacher");
+const TCHAR* CampusHallwayTeacherVisionTriggerActorName = TEXT("HallwayTeacherVisionTrigger");
+const TCHAR* CampusHallwayTeacherTrapDoorActorLabel = TEXT("SM_Classroom_Door_01_R3");
 const TCHAR* CampusLoop2TeacherMeshPath = TEXT("/Game/Characters/Teacher/SK_Teacher.SK_Teacher");
 const TCHAR* CampusLoop2TeacherLookAroundAnimPath = TEXT("/Game/Characters/Teacher/A_Teacher_Look_Around.A_Teacher_Look_Around");
 const FVector CampusLoop2TeacherLocation(835.0f, 115.0f, 2.0f);
@@ -429,6 +449,52 @@ static FRotator CampusRuntimeLookAtView(const FVector& From, const FVector& To)
 	return (To - From).Rotation();
 }
 
+static ACampusHorrorPlayerCharacter* EnsureCampusPlayerCharacter(UWorld* World)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(World, 0);
+	if (!PlayerController)
+	{
+		return nullptr;
+	}
+
+	if (ACampusHorrorPlayerCharacter* ExistingCampusCharacter = Cast<ACampusHorrorPlayerCharacter>(PlayerController->GetPawn()))
+	{
+		return ExistingCampusCharacter;
+	}
+
+	APawn* ExistingPawn = PlayerController->GetPawn();
+	const FVector SpawnLocation = ExistingPawn ? ExistingPawn->GetActorLocation() : FVector::ZeroVector;
+	const FRotator SpawnRotation = ExistingPawn ? ExistingPawn->GetActorRotation() : FRotator::ZeroRotator;
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	ACampusHorrorPlayerCharacter* NewCampusCharacter = World->SpawnActor<ACampusHorrorPlayerCharacter>(
+		ACampusHorrorPlayerCharacter::StaticClass(),
+		SpawnLocation,
+		SpawnRotation,
+		SpawnParameters);
+	if (!NewCampusCharacter)
+	{
+		return nullptr;
+	}
+
+	PlayerController->Possess(NewCampusCharacter);
+	PlayerController->SetControlRotation(SpawnRotation);
+
+	if (ExistingPawn)
+	{
+		ExistingPawn->Destroy();
+	}
+
+	return NewCampusCharacter;
+}
+
 static void ApplyLoop1ExamTuningOverrides(UWorld* World)
 {
 	if (!World)
@@ -611,6 +677,33 @@ AActor* FindActorByName(UWorld* World, const TCHAR* ActorName)
 	return nullptr;
 }
 
+AActor* FindActorByNameOrLabel(UWorld* World, const TCHAR* ActorName)
+{
+	if (!World || !ActorName)
+	{
+		return nullptr;
+	}
+
+	const FString TargetName(ActorName);
+	TArray<AActor*> AllActors;
+	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
+	for (AActor* Actor : AllActors)
+	{
+		if (!Actor)
+		{
+			continue;
+		}
+
+		if (Actor->GetName().Equals(TargetName, ESearchCase::CaseSensitive)
+			|| Actor->GetActorNameOrLabel().Equals(TargetName, ESearchCase::CaseSensitive))
+		{
+			return Actor;
+		}
+	}
+
+	return nullptr;
+}
+
 FVector ResolveLoop1MarkerLocation(UWorld* World, const TCHAR* ActorName, const FVector& FallbackLocation)
 {
 	if (AActor* Marker = FindActorByName(World, ActorName))
@@ -712,6 +805,13 @@ void UCampusLoop1RuntimeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			CachePlayerStartFromWorld();
 			if (MapName.Contains(TEXT("inclassroom")))
 			{
+				if (CampusShouldStartHallwayChase())
+				{
+					LoopSubsystem->SetLoopState(ECampusLoopState::Loop2_StealthChase);
+					UGameplayStatics::OpenLevel(this, CampusLoop2HallwayLevelName);
+					return;
+				}
+
 				if (CampusShouldSkipLoop1())
 				{
 					LoopSubsystem->SetLoopState(ECampusLoopState::Loop2_StealthChase);
@@ -723,6 +823,11 @@ void UCampusLoop1RuntimeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					LoopSubsystem->ResetToFirstLoop();
 					return;
 				}
+			}
+			else if (MapName.Contains(TEXT("zoulang")) && CampusShouldStartHallwayChase() && InitialLoopState != ECampusLoopState::Loop2_StealthChase)
+			{
+				LoopSubsystem->SetLoopState(ECampusLoopState::Loop2_StealthChase);
+				return;
 			}
 
 			ApplyCurrentWorldState(LoopSubsystem->GetLoopState());
@@ -942,10 +1047,66 @@ bool UCampusLoop1RuntimeSubsystem::ShouldRunInWorld(const UWorld& InWorld) const
 	return MapName.Contains(TEXT("inclassroom")) || MapName.Contains(TEXT("zoulang"));
 }
 
+bool UCampusLoop1RuntimeSubsystem::IsHallwayTeacherThreatContext() const
+{
+	const UWorld* World = GetWorld();
+	return CampusIsHallwayMap(World) && bHallwayTeacherTrapLatched;
+}
+
+bool UCampusLoop1RuntimeSubsystem::IsHallwayTeacherSeeingPlayer() const
+{
+	const UWorld* World = GetWorld();
+	if (!IsHallwayTeacherThreatContext() || !LoopTeacherVisionDetector || !World)
+	{
+		return false;
+	}
+
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!PlayerPawn)
+	{
+		return false;
+	}
+
+	const FVector VisionOrigin = LoopTeacherVisionBeam
+		? LoopTeacherVisionBeam->GetComponentLocation()
+		: LoopTeacherVisionDetector->GetEyeLocation();
+	const FVector VisionForward = LoopTeacherVisionBeam
+		? CampusLoop2TeacherBeamVisualForward(LoopTeacherVisionBeam).GetSafeNormal()
+		: LoopTeacherVisionDetector->GetVisionForwardVector().GetSafeNormal();
+
+	const FVector Origin2D(VisionOrigin.X, VisionOrigin.Y, 0.0f);
+	const FVector Forward2D(VisionForward.X, VisionForward.Y, 0.0f);
+	const FVector PlayerLocation = PlayerPawn->GetActorLocation();
+	const FVector Player2D(PlayerLocation.X, PlayerLocation.Y, 0.0f);
+	const FVector ToPlayer2D = Player2D - Origin2D;
+	const float Distance2D = ToPlayer2D.Size();
+	if (Distance2D <= KINDA_SMALL_NUMBER || Distance2D > CampusLoop2TeacherDetectionDistance)
+	{
+		return false;
+	}
+
+	const FVector ToPlayerDir2D = ToPlayer2D / Distance2D;
+	const FVector NormalizedForward2D = Forward2D.GetSafeNormal();
+	if (NormalizedForward2D.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const float ForwardDot = FVector::DotProduct(NormalizedForward2D, ToPlayerDir2D);
+	if (ForwardDot <= 0.0f)
+	{
+		return false;
+	}
+
+	const float HalfAngleRadians = FMath::DegreesToRadians(CampusLoop2TeacherHorizontalAngle * 0.5f);
+	const float AngleRadians = FMath::Acos(FMath::Clamp(ForwardDot, -1.0f, 1.0f));
+	return AngleRadians <= HalfAngleRadians;
+}
+
 void UCampusLoop1RuntimeSubsystem::CachePlayerStartFromWorld()
 {
 	UWorld* World = GetWorld();
-	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	APawn* Pawn = EnsureCampusPlayerCharacter(World);
 	if (!Pawn)
 	{
 		return;
@@ -963,6 +1124,8 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 	{
 		return;
 	}
+
+	EnsureCampusPlayerCharacter(World);
 
 	if (!bHasCachedPlayerStart)
 	{
@@ -1055,11 +1218,11 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 		{
 		case ECampusLoopState::Loop1_Normal:
 			StopActiveChaser();
-			DisableLoop2TeacherVision();
 			StopLoop2EarringSound();
 			StopLoop2Bgm();
 			bLoop2BreakSoundPlayed = false;
 			RestoreBaseLighting();
+			EnsureHallwayPreviewTeacher();
 			RestoreGameInput();
 			break;
 		case ECampusLoopState::Loop2_StealthChase:
@@ -1075,6 +1238,7 @@ void UCampusLoop1RuntimeSubsystem::ApplyCurrentWorldState(ECampusLoopState LoopS
 			}
 			ApplyLoop2LightingPreset();
 			StopLoop2LampFlicker();
+			EnsureHallwayPreviewTeacher();
 			StartHallwayEscape();
 			RestoreGameInput();
 			break;
@@ -1287,8 +1451,14 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 
 	UWorld* World = GetWorld();
 	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
-	if (!Pawn)
+	if (!World || !Pawn)
 	{
+		return;
+	}
+
+	if (IsHallwayTeacherThreatContext())
+	{
+		RestartHallwayStealthChase();
 		return;
 	}
 
@@ -2912,6 +3082,12 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 		return;
 	}
 
+	if (CampusIsHallwayMap(World))
+	{
+		EnsureHallwayPreviewTeacher();
+		return;
+	}
+
 	const bool bWasTeacherVisionActive = bLoop2TeacherVisionActive;
 	AActor* ExistingTeacherBeforeEnsure = FindLoopTeacherActor();
 	const bool bHadTeacherBeforeEnsure = ExistingTeacherBeforeEnsure != nullptr;
@@ -3100,6 +3276,193 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 	bLoop2TeacherVisionActive = true;
 }
 
+void UCampusLoop1RuntimeSubsystem::EnsureHallwayPreviewTeacher()
+{
+	UWorld* World = GetWorld();
+	if (!CampusIsHallwayMap(World))
+	{
+		return;
+	}
+
+	AActor* PreviewTeacher = FindActorByName(World, CampusHallwayPreviewTeacherActorName);
+	if (!PreviewTeacher)
+	{
+		return;
+	}
+
+	LoopTeacherActor = PreviewTeacher;
+	EnsureHallwayTeacherTrapDoor();
+	HallwayTeacherPatrolBaseLocation = LoopTeacherActor->GetActorLocation();
+	TeacherBaseRotation = LoopTeacherActor->GetActorRotation();
+	LoopTeacherActor->SetActorHiddenInGame(false);
+	LoopTeacherActor->SetActorEnableCollision(true);
+	LoopTeacherActor->SetActorScale3D(CampusLoop2TeacherScale);
+
+	USkeletalMeshComponent* MeshComponent = LoopTeacherActor->FindComponentByClass<USkeletalMeshComponent>();
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	if (USkeletalMesh* TeacherMesh = LoadObject<USkeletalMesh>(nullptr, CampusLoop2TeacherMeshPath))
+	{
+		MeshComponent->SetSkeletalMesh(TeacherMesh);
+	}
+
+	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MeshComponent->SetGenerateOverlapEvents(false);
+	MeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	if (UAnimSequence* LookAroundAnimation = LoadObject<UAnimSequence>(nullptr, CampusLoop2TeacherLookAroundAnimPath))
+	{
+		MeshComponent->PlayAnimation(LookAroundAnimation, true);
+		MeshComponent->SetPlayRate(CampusLoop2TeacherLookAroundPlayRate);
+	}
+
+	LoopTeacherVisionPivot = EnsureLoop2TeacherVisionPivot();
+	UpdateLoop2TeacherVisionPivotTransform(TEXT("hallway-preview"));
+
+	LoopTeacherVisionDetector = LoopTeacherActor->FindComponentByClass<UCampusVisionDetectorComponent>();
+	if (!LoopTeacherVisionDetector)
+	{
+		LoopTeacherVisionDetector = NewObject<UCampusVisionDetectorComponent>(LoopTeacherActor, TEXT("Loop2TeacherVisionDetector"));
+		LoopTeacherVisionDetector->bAutoStart = false;
+		LoopTeacherVisionDetector->RegisterComponent();
+		LoopTeacherActor->AddInstanceComponent(LoopTeacherVisionDetector);
+	}
+
+	if (LoopTeacherVisionDetector)
+	{
+		LoopTeacherVisionDetector->DetectionDistance = CampusLoop2TeacherDetectionDistance;
+		LoopTeacherVisionDetector->HorizontalAngleDegrees = CampusLoop2TeacherHorizontalAngle;
+		LoopTeacherVisionDetector->VerticalAngleDegrees = CampusLoop2TeacherVerticalAngle;
+		LoopTeacherVisionDetector->VisionOriginComponent = LoopTeacherVisionPivot;
+		LoopTeacherVisionDetector->EyeHeightOffset = LoopTeacherVisionPivot ? 0.0f : CampusLoop2TeacherEyeHeightOffset;
+		LoopTeacherVisionDetector->DetectionInterval = CampusLoop2TeacherDetectionInterval;
+		LoopTeacherVisionDetector->bRequireLineOfSight = true;
+		LoopTeacherVisionDetector->TraceChannel = ECC_Visibility;
+		LoopTeacherVisionDetector->bUseTargetEyePointOnly = false;
+		LoopTeacherVisionDetector->CrouchedEyePointLowerAmount = 28.0f;
+		LoopTeacherVisionDetector->CrouchedBodySampleHeightAlpha = 0.16f;
+		LoopTeacherVisionDetector->OnTargetSpotted.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted);
+		LoopTeacherVisionDetector->OnTargetLost.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetLost);
+		LoopTeacherVisionDetector->OnTargetSpotted.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted);
+		LoopTeacherVisionDetector->OnTargetLost.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetLost);
+	}
+
+	if (!LoopTeacherVisionBeam)
+	{
+		LoopTeacherVisionBeam = NewObject<USpotLightComponent>(LoopTeacherActor, TEXT("Loop2TeacherVisionBeam"));
+		LoopTeacherVisionBeam->SetupAttachment(LoopTeacherVisionPivot ? LoopTeacherVisionPivot.Get() : LoopTeacherActor->GetRootComponent());
+		LoopTeacherVisionBeam->RegisterComponent();
+		LoopTeacherActor->AddInstanceComponent(LoopTeacherVisionBeam);
+	}
+
+	if (LoopTeacherVisionBeam)
+	{
+		if (LoopTeacherVisionPivot)
+		{
+			LoopTeacherVisionBeam->AttachToComponent(LoopTeacherVisionPivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+		LoopTeacherVisionBeam->SetRelativeLocation(FVector::ZeroVector);
+		LoopTeacherVisionBeam->SetRelativeRotation(CampusLoop2TeacherVisionBeamRelativeRotation);
+		LoopTeacherVisionBeam->SetMobility(EComponentMobility::Movable);
+		LoopTeacherVisionBeam->SetLightColor(CampusLoop2DangerLightColor);
+		LoopTeacherVisionBeam->SetIntensity(13500.0f);
+		LoopTeacherVisionBeam->SetAttenuationRadius(CampusLoop2TeacherDetectionDistance);
+		LoopTeacherVisionBeam->SetInnerConeAngle(FMath::Max(10.0f, CampusLoop2TeacherHorizontalAngle * 0.34f));
+		LoopTeacherVisionBeam->SetOuterConeAngle(CampusLoop2TeacherHorizontalAngle * 0.5f);
+		LoopTeacherVisionBeam->SetVolumetricScatteringIntensity(95.0f);
+		LoopTeacherVisionBeam->SetCastShadows(true);
+		LoopTeacherVisionBeam->SetVisibility(true, true);
+	}
+
+	if (UProceduralMeshComponent* VisionConeComponent = CampusEnsureLoop2TeacherVisionConeComponent(LoopTeacherActor, LoopTeacherVisionPivot))
+	{
+		if (LoopTeacherVisionPivot)
+		{
+			VisionConeComponent->AttachToComponent(LoopTeacherVisionPivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+
+		CampusBuildLoop2TeacherVisionConeMesh(VisionConeComponent);
+		VisionConeComponent->SetMobility(EComponentMobility::Movable);
+		VisionConeComponent->SetRelativeLocation(FVector::ZeroVector);
+		VisionConeComponent->SetRelativeRotation(FRotator::ZeroRotator);
+		VisionConeComponent->SetRelativeScale3D(FVector::OneVector);
+		VisionConeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		VisionConeComponent->SetGenerateOverlapEvents(false);
+		VisionConeComponent->SetCastShadow(false);
+		VisionConeComponent->SetHiddenInGame(false, true);
+		VisionConeComponent->SetVisibility(true, true);
+		VisionConeComponent->TranslucencySortPriority = 5;
+		CampusApplyLoop2TeacherVisionMaterial(VisionConeComponent, CampusLoop2TeacherVisionConeColor, CampusLoop2TeacherVisionConeOpacity);
+	}
+
+	if (LoopTeacherVisionDetector)
+	{
+		LoopTeacherVisionDetector->StopDetection();
+	}
+	if (LoopTeacherVisionBeam)
+	{
+		LoopTeacherVisionBeam->SetVisibility(false, true);
+	}
+	if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+	{
+		VisionConeComponent->SetVisibility(false, true);
+	}
+
+	World->GetTimerManager().ClearTimer(HallwayTeacherTrapTriggerTimerHandle);
+	World->GetTimerManager().SetTimer(HallwayTeacherTrapTriggerTimerHandle, this, &UCampusLoop1RuntimeSubsystem::UpdateHallwayTeacherTrapVision, 0.05f, true);
+	World->GetTimerManager().ClearTimer(TeacherSweepTimerHandle);
+	World->GetTimerManager().SetTimer(TeacherSweepTimerHandle, this, &UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep, 0.02f, true);
+	bHallwayTeacherTrapActive = false;
+	bHallwayTeacherTrapLatched = false;
+	bLoop2TeacherVisionActive = true;
+}
+
+UCampusDoorComponent* UCampusLoop1RuntimeSubsystem::EnsureHallwayTeacherTrapDoor()
+{
+	UWorld* World = GetWorld();
+	if (!CampusIsHallwayMap(World))
+	{
+		return nullptr;
+	}
+
+	if (!HallwayTeacherTrapDoorActor)
+	{
+		HallwayTeacherTrapDoorActor = FindActorByNameOrLabel(World, CampusHallwayTeacherTrapDoorActorLabel);
+	}
+
+	if (!HallwayTeacherTrapDoorActor)
+	{
+		HallwayTeacherTrapDoorComponent = nullptr;
+		return nullptr;
+	}
+
+	HallwayTeacherTrapDoorComponent = HallwayTeacherTrapDoorActor->FindComponentByClass<UCampusDoorComponent>();
+	if (!HallwayTeacherTrapDoorComponent)
+	{
+		HallwayTeacherTrapDoorComponent = NewObject<UCampusDoorComponent>(HallwayTeacherTrapDoorActor, TEXT("HallwayTeacherTrapDoorComponent"));
+		HallwayTeacherTrapDoorComponent->bAutoBindInteractable = false;
+		HallwayTeacherTrapDoorComponent->RegisterComponent();
+		HallwayTeacherTrapDoorActor->AddInstanceComponent(HallwayTeacherTrapDoorComponent);
+	}
+
+	if (HallwayTeacherTrapDoorComponent)
+	{
+		HallwayTeacherTrapDoorComponent->RequiredItemId = NAME_None;
+		HallwayTeacherTrapDoorComponent->bConsumeRequiredItem = false;
+		HallwayTeacherTrapDoorComponent->bDisableCollisionOnOpen = false;
+		HallwayTeacherTrapDoorComponent->bAnimateOwnerOnOpen = true;
+		HallwayTeacherTrapDoorComponent->OpenYawDegrees = 100.0f;
+		HallwayTeacherTrapDoorComponent->bUseMeshBoundsAsOpenPivot = true;
+		HallwayTeacherTrapDoorComponent->BoundsOpenPivotSide = 1.0f;
+		HallwayTeacherTrapDoorComponent->OpenTravelDelaySeconds = 0.12f;
+		HallwayTeacherTrapDoorComponent->TravelLevelName = NAME_None;
+	}
+
+	return HallwayTeacherTrapDoorComponent;
+}
+
 void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 {
 	StopLoop2EarringSound();
@@ -3108,6 +3471,7 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 	{
 		World->GetTimerManager().ClearTimer(TeacherResetTimerHandle);
 		World->GetTimerManager().ClearTimer(TeacherSweepTimerHandle);
+		World->GetTimerManager().ClearTimer(HallwayTeacherTrapTriggerTimerHandle);
 	}
 
 	if (LoopTeacherVisionDetector)
@@ -3145,9 +3509,196 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 	TeacherSuspicion = 0.0f;
 	TeacherResetQueuedTime = 0.0f;
 	ResetLoop2TeacherTransformDiagnostics();
+	bHallwayTeacherTrapActive = false;
+	bHallwayTeacherTrapLatched = false;
 	bTeacherCurrentlySeesPlayer = false;
 	bTeacherResetQueued = false;
 	bLoop2TeacherVisionActive = false;
+}
+
+void UCampusLoop1RuntimeSubsystem::CleanupHallwayLoop2TeacherActor()
+{
+	UWorld* World = GetWorld();
+	if (!CampusIsHallwayMap(World))
+	{
+		return;
+	}
+
+	if (LoopTeacherVisionDetector)
+	{
+		LoopTeacherVisionDetector->StopDetection();
+		LoopTeacherVisionDetector->OnTargetSpotted.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted);
+		LoopTeacherVisionDetector->OnTargetLost.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleTeacherTargetLost);
+	}
+
+	if (LoopTeacherVisionBeam)
+	{
+		LoopTeacherVisionBeam->DestroyComponent();
+	}
+
+	if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+	{
+		VisionConeComponent->DestroyComponent();
+	}
+
+	if (LoopTeacherVisionPivot)
+	{
+		LoopTeacherVisionPivot->DestroyComponent();
+	}
+
+	if (AActor* ExistingTeacher = FindLoopTeacherActor())
+	{
+		ExistingTeacher->Destroy();
+	}
+
+	LoopTeacherActor = nullptr;
+	LoopTeacherVisionDetector = nullptr;
+	LoopTeacherVisionBeam = nullptr;
+	LoopTeacherVisionPivot = nullptr;
+	TeacherSuspicion = 0.0f;
+	TeacherResetQueuedTime = 0.0f;
+	bHallwayTeacherTrapActive = false;
+	bHallwayTeacherTrapLatched = false;
+	bTeacherCurrentlySeesPlayer = false;
+	bTeacherResetQueued = false;
+	bLoop2TeacherVisionActive = false;
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateHallwayTeacherTrapVision()
+{
+	UWorld* World = GetWorld();
+	if (!World || !CampusIsHallwayMap(World))
+	{
+		return;
+	}
+
+	if (!LoopTeacherActor)
+	{
+		return;
+	}
+
+	if (bHallwayTeacherTrapLatched)
+	{
+		return;
+	}
+
+	AActor* TriggerActor = FindActorByNameOrLabel(World, CampusHallwayTeacherVisionTriggerActorName);
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!TriggerActor || !PlayerPawn)
+	{
+		if (bHallwayTeacherTrapActive)
+		{
+			if (LoopTeacherVisionDetector)
+			{
+				LoopTeacherVisionDetector->StopDetection();
+			}
+			if (LoopTeacherVisionBeam)
+			{
+				LoopTeacherVisionBeam->SetVisibility(false, true);
+			}
+			if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+			{
+				VisionConeComponent->SetVisibility(false, true);
+			}
+			bHallwayTeacherTrapActive = false;
+		}
+		return;
+	}
+
+	bool bShouldActivate = false;
+	if (UPrimitiveComponent* TriggerPrimitive = TriggerActor->FindComponentByClass<UPrimitiveComponent>())
+	{
+		bShouldActivate = TriggerPrimitive->IsOverlappingActor(PlayerPawn);
+		if (!bShouldActivate)
+		{
+			if (const ACharacter* PlayerCharacter = Cast<ACharacter>(PlayerPawn))
+			{
+				if (const UCapsuleComponent* PlayerCapsule = PlayerCharacter->GetCapsuleComponent())
+				{
+					bShouldActivate = TriggerPrimitive->IsOverlappingComponent(PlayerCapsule);
+				}
+			}
+		}
+	}
+
+	if (!bShouldActivate)
+	{
+		FBox TriggerBounds(EForceInit::ForceInit);
+		if (const UBoxComponent* TriggerBox = TriggerActor->FindComponentByClass<UBoxComponent>())
+		{
+			const FTransform BoxTransform = TriggerBox->GetComponentTransform();
+			const FVector ScaledExtent = TriggerBox->GetScaledBoxExtent();
+			TriggerBounds = FBox::BuildAABB(BoxTransform.GetLocation(), ScaledExtent);
+		}
+		else
+		{
+			FVector TriggerOrigin = FVector::ZeroVector;
+			FVector TriggerExtent = FVector::ZeroVector;
+			TriggerActor->GetActorBounds(true, TriggerOrigin, TriggerExtent);
+			TriggerBounds = FBox(TriggerOrigin - TriggerExtent, TriggerOrigin + TriggerExtent);
+		}
+
+		bShouldActivate = TriggerBounds.IsInsideOrOn(PlayerPawn->GetActorLocation());
+	}
+
+	if (bShouldActivate == bHallwayTeacherTrapActive)
+	{
+		return;
+	}
+
+	bHallwayTeacherTrapActive = bShouldActivate;
+	if (bShouldActivate)
+	{
+		TeacherVisionActivatedTime = World->TimeSeconds;
+		if (UCampusDoorComponent* TrapDoorComponent = EnsureHallwayTeacherTrapDoor())
+		{
+			TrapDoorComponent->SetOpen(true);
+		}
+		if (LoopTeacherVisionDetector)
+		{
+			LoopTeacherVisionDetector->StartDetection();
+		}
+		if (LoopTeacherVisionBeam)
+		{
+			LoopTeacherVisionBeam->SetVisibility(true, true);
+		}
+		if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+		{
+			VisionConeComponent->SetVisibility(true, true);
+		}
+		bHallwayTeacherTrapLatched = true;
+	}
+	else
+	{
+		if (LoopTeacherVisionDetector)
+		{
+			LoopTeacherVisionDetector->StopDetection();
+		}
+		if (LoopTeacherVisionBeam)
+		{
+			LoopTeacherVisionBeam->SetVisibility(false, true);
+		}
+		if (UProceduralMeshComponent* VisionConeComponent = CampusFindLoop2TeacherVisionConeComponent(LoopTeacherActor))
+		{
+			VisionConeComponent->SetVisibility(false, true);
+		}
+	}
+}
+
+void UCampusLoop1RuntimeSubsystem::RestartHallwayStealthChase()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	StopActiveChaser();
+	DisableLoop2TeacherVision();
+	StopLoop2EarringSound();
+	StopLoop2Bgm();
+	bLoop2BreakSoundPlayed = false;
+	UGameplayStatics::OpenLevel(this, CampusLoop2HallwayLevelName);
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
@@ -3163,6 +3714,14 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
 	const UCampusLoopStateSubsystem* LoopSubsystem = GameInstance ? GameInstance->GetSubsystem<UCampusLoopStateSubsystem>() : nullptr;
 	if (!LoopSubsystem || !LoopSubsystem->IsInLoopState(ECampusLoopState::Loop2_StealthChase))
 	{
+		if (CampusIsHallwayMap(World)
+			&& LoopTeacherActor
+			&& (LoopTeacherActor->GetName().Contains(CampusHallwayPreviewTeacherActorName)
+				|| LoopTeacherActor->GetActorNameOrLabel().Contains(CampusHallwayPreviewTeacherActorName)))
+		{
+			return;
+		}
+
 		DisableLoop2TeacherVision();
 		return;
 	}
@@ -3295,7 +3854,15 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 		return;
 	}
 
-	bTeacherCurrentlySeesPlayer = LoopTeacherVisionDetector && LoopTeacherVisionDetector->GetVisibleTarget() != nullptr;
+	if (IsHallwayTeacherThreatContext())
+	{
+		bTeacherCurrentlySeesPlayer = IsHallwayTeacherSeeingPlayer();
+	}
+	else
+	{
+		bTeacherCurrentlySeesPlayer = LoopTeacherVisionDetector && LoopTeacherVisionDetector->GetVisibleTarget() != nullptr;
+	}
+
 	const float ChangeRate = bTeacherCurrentlySeesPlayer ? CampusLoop2TeacherSuspicionGainPerSecond : -CampusLoop2TeacherSuspicionLossPerSecond;
 	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
 	UpdateLoop2EarringSound();
@@ -3336,7 +3903,9 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherPatrol(float DeltaTime)
 	}
 
 	const FVector CurrentLocation = LoopTeacherActor->GetActorLocation();
-	const FVector FixedRootLocation = CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation);
+	const FVector FixedRootLocation = CampusIsHallwayMap(GetWorld())
+		? HallwayTeacherPatrolBaseLocation
+		: CampusLoop2TeacherRootLocationFromFootPoint(CampusLoop2TeacherLocation);
 	if (!CurrentLocation.Equals(FixedRootLocation, 0.5f))
 	{
 		LoopTeacherActor->SetActorLocation(FixedRootLocation, false, nullptr, ETeleportType::TeleportPhysics);
@@ -4025,9 +4594,9 @@ AActor* UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherActor()
 			{
 				CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 				CollisionComponent->SetCollisionProfileName(TEXT("BlockAllDynamic"));
-			CollisionComponent->SetCapsuleRadius(CampusLoop2TeacherCapsuleRadius);
-			CollisionComponent->SetCapsuleHalfHeight(CampusLoop2TeacherCapsuleHalfHeight);
-			CollisionComponent->SetRelativeLocation(FVector::ZeroVector);
+				CollisionComponent->SetCapsuleRadius(CampusLoop2TeacherCapsuleRadius);
+				CollisionComponent->SetCapsuleHalfHeight(CampusLoop2TeacherCapsuleHalfHeight);
+				CollisionComponent->SetRelativeLocation(FVector::ZeroVector);
 			}
 			if (USkeletalMeshComponent* ExistingMeshComponent = ExistingTeacher->FindComponentByClass<USkeletalMeshComponent>())
 			{
@@ -4536,6 +5105,12 @@ void UCampusLoop1RuntimeSubsystem::HandleChaserCaught(AActor* CaughtActor)
 		return;
 	}
 
+	if (CampusIsHallwayMap(GetWorld()))
+	{
+		RestartHallwayStealthChase();
+		return;
+	}
+
 	StopActiveChaser();
 	ResetPlayerToLoopStart();
 	RestoreGameInput();
@@ -4583,7 +5158,7 @@ void UCampusLoop1RuntimeSubsystem::HandleTeacherTargetSpotted(AActor* TargetActo
 		{
 			if (ACampusHorrorHUD* CampusHUD = PlayerController->GetHUD<ACampusHorrorHUD>())
 			{
-				CampusHUD->SetGuideText(FText::FromString(TEXT("\u6309\u4f4fC\u952e\u4e0b\u8e72\u8eb2\u907f\u8001\u5e08\u89c6\u7ebf")), FLinearColor(0.72f, 0.92f, 1.0f, 1.0f), 5.0f, 1.2f);
+				CampusHUD->SetGuideText(FText::FromString(TEXT("按住C键下蹲躲避老师视线")), FLinearColor(0.72f, 0.92f, 1.0f, 1.0f), 5.0f, 1.2f);
 			}
 		}
 		bLoop2CrouchHintShown = true;

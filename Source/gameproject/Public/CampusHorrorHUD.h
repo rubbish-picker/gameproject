@@ -75,7 +75,7 @@ public:
 	void HideNarration();
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
-	void SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds = 0.0f, float FadeDurationSeconds = 0.0f);
+	void SetGuideText(FText Text, FLinearColor Color, float VisibleDurationSeconds = 0.0f, float FadeDurationSeconds = 0.0f, float TextScale = 1.0f);
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
 	void ClearGuideText();
@@ -112,6 +112,7 @@ private:
 	float GuideTextStartTimeSeconds = -1.0f;
 	float GuideTextVisibleDurationSeconds = 0.0f;
 	float GuideTextFadeDurationSeconds = 0.0f;
+	float GuideTextScale = 1.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> ClassroomKeyIconRenderTarget;

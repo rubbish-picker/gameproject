@@ -44,12 +44,22 @@ ACampusHorrorPlayerCharacter::ACampusHorrorPlayerCharacter()
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
 
+	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
+	{
+		CharacterMesh->SetHiddenInGame(true);
+		CharacterMesh->SetVisibility(false, true);
+		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CharacterMesh->SetGenerateOverlapEvents(false);
+	}
+
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->MaxAcceleration = 1450.0f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 1700.0f;
 	GetCharacterMovement()->GroundFriction = 7.5f;
 	GetCharacterMovement()->DefaultLandMovementMode = MOVE_Walking;
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	GetCharacterMovement()->GravityScale = 1.0f;
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	GetCharacterMovement()->MaxWalkSpeedCrouched = 120.0f;
@@ -72,6 +82,13 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 	SprintFOV = 96.0f;
 
 	GetCapsuleComponent()->SetCapsuleSize(30.0f, 96.0f);
+	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
+	{
+		CharacterMesh->SetHiddenInGame(true);
+		CharacterMesh->SetVisibility(false, true);
+		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CharacterMesh->SetGenerateOverlapEvents(false);
+	}
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->MaxAcceleration = 1450.0f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 1700.0f;
@@ -79,6 +96,9 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 	GetCharacterMovement()->MaxWalkSpeedCrouched = 120.0f;
 	GetCharacterMovement()->SetCrouchedHalfHeight(72.0f);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	GetCharacterMovement()->DefaultLandMovementMode = MOVE_Walking;
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	FirstPersonCamera->SetFieldOfView(NormalFOV);
 	BaseCameraRelativeLocation = FVector(0.0f, 0.0f, StandingEyeHeight);
 	FirstPersonCamera->SetRelativeLocation(BaseCameraRelativeLocation);

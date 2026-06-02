@@ -105,9 +105,12 @@ private:
 	void HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
+	bool IsHallwayTeacherThreatContext() const;
+	bool IsHallwayTeacherSeeingPlayer() const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
 	void ResetPlayerFromTeacherVision();
+	void RestartHallwayStealthChase();
 	void ResetLoop2StealthPickupState();
 	void StopActiveChaser();
 	void SetLoop1CameraView() const;
@@ -149,8 +152,12 @@ private:
 	void EnsureLoop2PlacedKeyInteraction();
 	void EnsureLoop2PlacedDoorInteractions();
 	void EnsureLoop2TeacherVision();
+	void EnsureHallwayPreviewTeacher();
+	UCampusDoorComponent* EnsureHallwayTeacherTrapDoor();
 	void DisableLoop2TeacherVision();
+	void CleanupHallwayLoop2TeacherActor();
 	void UpdateLoop2TeacherSweep();
+	void UpdateHallwayTeacherTrapVision();
 	void UpdateLoop2TeacherSuspicion(float DeltaTime);
 	void UpdateLoop2TeacherPatrol(float DeltaTime);
 	void UpdateLoop2TeacherVisionPivotTransform(const TCHAR* Context);
@@ -233,6 +240,12 @@ private:
 	TObjectPtr<UCampusDoorComponent> Loop2CabinetDoorComponent;
 
 	UPROPERTY()
+	TObjectPtr<AActor> HallwayTeacherTrapDoorActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusDoorComponent> HallwayTeacherTrapDoorComponent;
+
+	UPROPERTY()
 	TObjectPtr<UPointLightComponent> Loop2CabinetHintLight;
 
 	UPROPERTY()
@@ -292,6 +305,7 @@ private:
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
+	FTimerHandle HallwayTeacherTrapTriggerTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
 	FTimerHandle Loop2LampFlickerTimerHandle;
 	FTimerHandle Loop2BgmTimerHandle;
@@ -301,6 +315,7 @@ private:
 	float TeacherSuspicion = 0.0f;
 	float TeacherResetQueuedTime = 0.0f;
 	float LastTeacherDiagnosticsLogTime = 0.0f;
+	FVector HallwayTeacherPatrolBaseLocation = FVector::ZeroVector;
 	FVector LastTeacherSweepEndLocation = FVector::ZeroVector;
 	FRotator LastTeacherSweepEndRotation = FRotator::ZeroRotator;
 	FVector TeacherSweepFrameStartLocation = FVector::ZeroVector;
@@ -329,6 +344,8 @@ private:
 	float Loop2BgmLayer3CurrentVolume = 0.0f;
 	double Loop2BgmLoopStartTime = 0.0;
 	float Loop2BgmLoopDuration = 0.0f;
+	bool bHallwayTeacherTrapActive = false;
+	bool bHallwayTeacherTrapLatched = false;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;
