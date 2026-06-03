@@ -91,8 +91,8 @@ TAutoConsoleVariable<int32> CVarCampusDebugLoop2TeacherAutoScreenshot(
 
 TAutoConsoleVariable<int32> CVarCampusEnableLoop2HallwayBgm(
 	TEXT("campus.EnableLoop2HallwayBgm"),
-	0,
-	TEXT("Set to 1 to keep loop2 music playing in the hallway and fade in layer3."),
+	1,
+	TEXT("Set to 1 to keep loop2 music playing in the hallway, fade out layer1, and fade in layer3."),
 	ECVF_Default);
 
 static bool CampusCommandLineFlagEnabled(const TCHAR* FlagName)
@@ -210,13 +210,13 @@ const TCHAR* CampusLoop2PasswordNoteHintConeComponentName = TEXT("Loop2PasswordN
 constexpr float CampusLoop2BgmLayer1Volume = 0.72f;
 constexpr float CampusLoop2BgmLayer2Volume = 0.34f;
 constexpr float CampusLoop2BgmLayer3Volume = 0.48f;
+constexpr float CampusLoop2BgmLayer1FadeOutSeconds = 2.6f;
+constexpr float CampusLoop2BgmLayer3FadeInSeconds = 2.8f;
 constexpr float CampusLoop2BgmLayer2KeepAliveVolume = 0.001f;
 constexpr float CampusLoop2BgmLayer3KeepAliveVolume = 0.001f;
 constexpr float CampusLoop2BgmLayer2FadeUpSpeed = 3.8f;
 constexpr float CampusLoop2BgmLayer2FadeDownSpeed = 5.5f;
-constexpr float CampusLoop2BgmLayer3FadeSpeed = 1.2f;
 constexpr float CampusLoop2BgmLayerFadeSeconds = 0.35f;
-constexpr float CampusLoop2BgmLayer3FadeInSeconds = 2.5f;
 constexpr float CampusLoop2EarringBaseVolume = 2.0f;
 constexpr float CampusLoop2EarringNearFullExtraVolume = 2.35f;
 constexpr float CampusHallwayExitHoldDurationSeconds = 2.0f;
@@ -2364,13 +2364,14 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 
 	const bool bStartingLoop = Loop2BgmLoopStartTime <= 0.0;
 	const float PlaybackOffset = GetLoop2BgmPlaybackOffset();
-	if (Loop2BgmLayer1Sound && (!Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()))
+	if (!bLoop2BgmLayer1FadingOut && Loop2BgmLayer1Sound && (!Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()))
 	{
 		Loop2BgmLayer1AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer1Sound, CampusLoop2BgmLayer1Volume, 1.0f, PlaybackOffset, nullptr, true, false);
 		if (Loop2BgmLayer1AudioComponent)
 		{
 			Loop2BgmLayer1AudioComponent->bIsUISound = false;
 			Loop2BgmLayer1AudioComponent->bAllowSpatialization = false;
+			Loop2BgmLayer1CurrentVolume = CampusLoop2BgmLayer1Volume;
 			Loop2BgmLayer1AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer1Volume);
 			CampusLoop2PersistentBgmLayer1Audio = Loop2BgmLayer1AudioComponent;
 		}
@@ -2400,7 +2401,7 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 			CampusLoop2PersistentBgmLayer3Audio = Loop2BgmLayer3AudioComponent;
 		}
 	}
-	if (bStartingLoop && Loop2BgmLayer1AudioComponent && Loop2BgmLayer2AudioComponent && Loop2BgmLayer3AudioComponent)
+	if (bStartingLoop && (Loop2BgmLayer1AudioComponent || Loop2BgmLayer2AudioComponent || Loop2BgmLayer3AudioComponent))
 	{
 		Loop2BgmLoopStartTime = FPlatformTime::Seconds() - PlaybackOffset;
 		CampusLoop2PersistentBgmLoopStartTime = Loop2BgmLoopStartTime;
@@ -2420,7 +2421,22 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
 		return;
 	}
 
+	const bool bAlreadyInHallwayBgm = bLoop2BgmLayer1FadingOut || bLoop2BgmLayer3Active;
 	StartLoop2Bgm();
+	if (!bAlreadyInHallwayBgm && Loop2BgmLayer1AudioComponent)
+	{
+		Loop2BgmLayer1AudioComponent->FadeOut(CampusLoop2BgmLayer1FadeOutSeconds, 0.0f);
+		Loop2BgmLayer1AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+	}
+	else if (bAlreadyInHallwayBgm && Loop2BgmLayer1AudioComponent)
+	{
+		Loop2BgmLayer1AudioComponent->Stop();
+		Loop2BgmLayer1AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+	}
+	bLoop2BgmLayer1FadingOut = true;
+	Loop2BgmLayer1CurrentVolume = 0.0f;
 	bLoop2BgmLayer3Active = true;
 	if (Loop2BgmLayer3AudioComponent)
 	{
@@ -2428,8 +2444,11 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
 		{
 			Loop2BgmLayer3AudioComponent->Play(GetLoop2BgmPlaybackOffset());
 		}
-		Loop2BgmLayer3AudioComponent->AdjustVolume(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
-		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
+		if (!bAlreadyInHallwayBgm)
+		{
+			Loop2BgmLayer3CurrentVolume = FMath::Min(Loop2BgmLayer3CurrentVolume, CampusLoop2BgmLayer3KeepAliveVolume);
+			Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer3KeepAliveVolume);
+		}
 	}
 	UpdateLoop2BgmLayer3();
 }
@@ -2460,6 +2479,8 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 	CampusLoop2PersistentBgmLayer3Audio = nullptr;
 	bLoop2BgmLayer2Active = false;
 	bLoop2BgmLayer3Active = false;
+	bLoop2BgmLayer1FadingOut = false;
+	Loop2BgmLayer1CurrentVolume = 0.0f;
 	Loop2BgmLayer2CurrentVolume = 0.0f;
 	Loop2BgmLayer3CurrentVolume = 0.0f;
 	Loop2BgmLoopStartTime = 0.0;
@@ -2477,6 +2498,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2Bgm()
 		return;
 	}
 
+	UpdateLoop2BgmLayer1();
 	UpdateLoop2BgmLayer2();
 	UpdateLoop2BgmLayer3();
 }
@@ -2504,10 +2526,16 @@ void UCampusLoop1RuntimeSubsystem::RestartLoop2BgmLoop()
 	Loop2BgmLoopStartTime = 0.0;
 	CampusLoop2PersistentBgmLoopStartTime = 0.0;
 	StartLoop2Bgm();
+	if (bLoop2BgmLayer1FadingOut && Loop2BgmLayer1AudioComponent)
+	{
+		Loop2BgmLayer1AudioComponent->Stop();
+		Loop2BgmLayer1AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+	}
 	if (bLoop2BgmLayer3Active && Loop2BgmLayer3AudioComponent)
 	{
-		Loop2BgmLayer3AudioComponent->AdjustVolume(CampusLoop2BgmLayer3FadeInSeconds, CampusLoop2BgmLayer3Volume);
-		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
+		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3KeepAliveVolume;
+		Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer3KeepAliveVolume);
 	}
 }
 
@@ -2520,6 +2548,51 @@ float UCampusLoop1RuntimeSubsystem::GetLoop2BgmPlaybackOffset() const
 
 	const double Elapsed = FMath::Max(0.0, FPlatformTime::Seconds() - Loop2BgmLoopStartTime);
 	return FMath::Fmod(static_cast<float>(Elapsed), Loop2BgmLoopDuration);
+}
+
+void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer1()
+{
+	const UWorld* World = GetWorld();
+	if (!Loop2BgmLayer1AudioComponent)
+	{
+		return;
+	}
+
+	if (bLoop2BgmLayer1FadingOut && Loop2BgmLayer1CurrentVolume <= 0.0f)
+	{
+		Loop2BgmLayer1AudioComponent->Stop();
+		Loop2BgmLayer1AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+		return;
+	}
+
+	if (!Loop2BgmLayer1AudioComponent->IsPlaying())
+	{
+		if (bLoop2BgmLayer1FadingOut)
+		{
+			Loop2BgmLayer1AudioComponent = nullptr;
+			CampusLoop2PersistentBgmLayer1Audio = nullptr;
+			return;
+		}
+		Loop2BgmLayer1AudioComponent->Play(GetLoop2BgmPlaybackOffset());
+	}
+
+	const float DeltaTime = FMath::Clamp(World ? World->GetDeltaSeconds() : 0.02f, 0.0f, 0.1f);
+	if (bLoop2BgmLayer1FadingOut)
+	{
+		Loop2BgmLayer1CurrentVolume = FMath::Max(0.0f, Loop2BgmLayer1CurrentVolume - (CampusLoop2BgmLayer1Volume / CampusLoop2BgmLayer1FadeOutSeconds) * DeltaTime);
+	}
+	else
+	{
+		Loop2BgmLayer1CurrentVolume = CampusLoop2BgmLayer1Volume;
+	}
+	Loop2BgmLayer1AudioComponent->SetVolumeMultiplier(Loop2BgmLayer1CurrentVolume);
+	if (bLoop2BgmLayer1FadingOut && Loop2BgmLayer1CurrentVolume <= 0.0f)
+	{
+		Loop2BgmLayer1AudioComponent->Stop();
+		Loop2BgmLayer1AudioComponent = nullptr;
+		CampusLoop2PersistentBgmLayer1Audio = nullptr;
+	}
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer2()
@@ -2560,7 +2633,10 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2BgmLayer3()
 
 	const float DeltaTime = FMath::Clamp(World ? World->GetDeltaSeconds() : 0.02f, 0.0f, 0.1f);
 	const float TargetVolume = bLoop2BgmLayer3Active ? CampusLoop2BgmLayer3Volume : 0.0f;
-	Loop2BgmLayer3CurrentVolume = FMath::FInterpTo(Loop2BgmLayer3CurrentVolume, TargetVolume, DeltaTime, CampusLoop2BgmLayer3FadeSpeed);
+	const float Layer3Step = (CampusLoop2BgmLayer3Volume / CampusLoop2BgmLayer3FadeInSeconds) * DeltaTime;
+	Loop2BgmLayer3CurrentVolume = bLoop2BgmLayer3Active
+		? FMath::Min(TargetVolume, Loop2BgmLayer3CurrentVolume + Layer3Step)
+		: FMath::Max(0.0f, Loop2BgmLayer3CurrentVolume - Layer3Step);
 	Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(FMath::Max(Loop2BgmLayer3CurrentVolume, CampusLoop2BgmLayer3KeepAliveVolume));
 }
 
@@ -3856,7 +3932,10 @@ void UCampusLoop1RuntimeSubsystem::RestartHallwayStealthChase()
 	StopActiveChaser();
 	DisableLoop2TeacherVision();
 	StopLoop2EarringSound();
-	StopLoop2Bgm();
+	if (!CampusShouldPlayLoop2HallwayBgm())
+	{
+		StopLoop2Bgm();
+	}
 	bLoop2BreakSoundPlayed = false;
 	UGameplayStatics::OpenLevel(this, CampusLoop2HallwayLevelName);
 }

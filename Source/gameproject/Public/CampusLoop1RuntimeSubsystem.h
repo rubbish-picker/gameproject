@@ -142,6 +142,7 @@ private:
 	void UpdateLoop2Bgm();
 	void RestartLoop2BgmLoop();
 	float GetLoop2BgmPlaybackOffset() const;
+	void UpdateLoop2BgmLayer1();
 	void UpdateLoop2BgmLayer2();
 	void UpdateLoop2BgmLayer3();
 	void EnsureLoop2VisionFog();
@@ -363,6 +364,8 @@ private:
 	bool bLoop2BreakSoundPlayed = false;
 	bool bLoop2BgmLayer2Active = false;
 	bool bLoop2BgmLayer3Active = false;
+	bool bLoop2BgmLayer1FadingOut = false;
+	float Loop2BgmLayer1CurrentVolume = 0.0f;
 	float Loop2BgmLayer2CurrentVolume = 0.0f;
 	float Loop2BgmLayer3CurrentVolume = 0.0f;
 	double Loop2BgmLoopStartTime = 0.0;
