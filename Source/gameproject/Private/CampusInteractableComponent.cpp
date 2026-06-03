@@ -5,6 +5,11 @@
 UCampusInteractableComponent::UCampusInteractableComponent()
 	: InteractionText(NSLOCTEXT("CampusHorror", "DefaultInteractionText", "Interact"))
 	, bCanInteract(true)
+	, bRequiresHold(false)
+	, HoldDurationSeconds(2.0f)
+	, bRequireDirectTrace(false)
+	, NearbyInteractionRadiusOverride(0.0f)
+	, NearbyInteractionPriority(0)
 	, bRestrictToLoopState(false)
 	, RequiredLoopState(ECampusLoopState::Loop1_Normal)
 {

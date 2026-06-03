@@ -36,6 +36,9 @@ public:
 	UCampusInteractableComponent* GetFocusedInteractable() const { return FocusedInteractable; }
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Interaction")
+	bool IsDirectlyTracingFocusedInteractable() const { return bFocusedInteractableIsDirectTrace; }
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Interaction")
 	FText GetFocusedInteractionText() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Interaction")
@@ -53,4 +56,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusInteractableComponent> FocusedInteractable;
+
+	bool bFocusedInteractableIsDirectTrace = false;
 };

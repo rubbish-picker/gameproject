@@ -22,6 +22,21 @@ public:
 	bool bCanInteract;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
+	bool bRequiresHold;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction", meta = (ClampMin = "0.1", EditCondition = "bRequiresHold"))
+	float HoldDurationSeconds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
+	bool bRequireDirectTrace;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction", meta = (ClampMin = "0.0"))
+	float NearbyInteractionRadiusOverride;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
+	int32 NearbyInteractionPriority;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction")
 	bool bRestrictToLoopState;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Campus Horror|Interaction", meta = (EditCondition = "bRestrictToLoopState"))

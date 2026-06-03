@@ -6,6 +6,7 @@
 #include "CampusHorrorPlayerCharacter.generated.h"
 
 class UCameraComponent;
+class UCampusInteractableComponent;
 class UCampusInventoryComponent;
 class UCampusInteractionTraceComponent;
 class UInputAction;
@@ -103,15 +104,23 @@ private:
 	void StartCrouch();
 	void StopCrouch();
 	void HandleInteractInput();
+	void HandleInteractReleased();
 
 	void MoveForward(float Value);
 	void MoveRight(float Value);
 	void Turn(float Value);
 	void LookUp(float Value);
 	void UpdateCameraMotion(float DeltaTime);
+	void UpdateHeldInteract(float DeltaTime);
 
 	bool bIsSprinting;
 	bool bExamSeatedCamera;
+	bool bInteractHeld = false;
+	bool bHoldInteractTriggered = false;
 	float CameraBobTime;
+	float HeldInteractElapsedSeconds = 0.0f;
 	FVector BaseCameraRelativeLocation;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCampusInteractableComponent> HeldInteractable;
 };

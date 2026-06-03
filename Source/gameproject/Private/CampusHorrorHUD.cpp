@@ -37,10 +37,11 @@ ACampusHorrorHUD::ACampusHorrorHUD()
 {
 }
 
-void ACampusHorrorHUD::ShowNarration(FText Text, float DurationSeconds, FLinearColor Color)
+void ACampusHorrorHUD::ShowNarration(FText Text, float DurationSeconds, FLinearColor Color, float TextScale)
 {
 	ActiveNarrationText = Text;
 	ActiveNarrationColor = Color;
+	ActiveNarrationScale = FMath::Max(1.0f, TextScale);
 
 	if (UWorld* World = GetWorld())
 	{
@@ -55,6 +56,7 @@ void ACampusHorrorHUD::ShowNarration(FText Text, float DurationSeconds, FLinearC
 void ACampusHorrorHUD::HideNarration()
 {
 	ActiveNarrationText = FText::GetEmpty();
+	ActiveNarrationScale = 1.0f;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(NarrationTimerHandle);
@@ -148,7 +150,7 @@ void ACampusHorrorHUD::DrawCenteredText(const FString& Text, float Y, const FLin
 	}
 
 	UFont* Font = GEngine->GetLargeFont();
-	const float TextScale = 2.0f;
+	const float TextScale = 2.0f * FMath::Max(1.0f, ActiveNarrationScale);
 	float TextWidth = 0.0f;
 	float TextHeight = 0.0f;
 	GetTextSize(Text, TextWidth, TextHeight, Font, TextScale);

@@ -48,7 +48,17 @@ FText UCampusInteractionTraceComponent::GetFocusedInteractionText() const
 
 bool UCampusInteractionTraceComponent::TryInteract()
 {
-	return FocusedInteractable && FocusedInteractable->Interact(GetOwner());
+	if (!FocusedInteractable)
+	{
+		return false;
+	}
+
+	if (FocusedInteractable->bRequireDirectTrace && !bFocusedInteractableIsDirectTrace)
+	{
+		return false;
+	}
+
+	return FocusedInteractable->Interact(GetOwner());
 }
 
 void UCampusInteractionTraceComponent::UpdateFocusedInteractable()
@@ -73,6 +83,7 @@ void UCampusInteractionTraceComponent::UpdateFocusedInteractable()
 	FHitResult Hit;
 
 	UCampusInteractableComponent* NewInteractable = nullptr;
+	bool bWasDirectTrace = false;
 	if (UWorld* World = GetWorld(); World && World->LineTraceSingleByChannel(Hit, ViewLocation, TraceEnd, TraceChannel, QueryParams))
 	{
 		if (AActor* HitActor = Hit.GetActor())
@@ -82,6 +93,10 @@ void UCampusInteractionTraceComponent::UpdateFocusedInteractable()
 			{
 				NewInteractable = nullptr;
 			}
+			else if (NewInteractable)
+			{
+				bWasDirectTrace = true;
+			}
 		}
 	}
 
@@ -90,6 +105,7 @@ void UCampusInteractionTraceComponent::UpdateFocusedInteractable()
 		NewInteractable = FindNearbyInteractable(Owner);
 	}
 
+	bFocusedInteractableIsDirectTrace = bWasDirectTrace && NewInteractable != nullptr;
 	SetFocusedInteractable(NewInteractable);
 }
 
@@ -110,7 +126,8 @@ UCampusInteractableComponent* UCampusInteractionTraceComponent::FindNearbyIntera
 	UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(), AllActors);
 
 	UCampusInteractableComponent* BestInteractable = nullptr;
-	float BestDistanceSquared = FMath::Square(NearbyInteractionRadius);
+	float BestDistanceSquared = TNumericLimits<float>::Max();
+	int32 BestPriority = TNumericLimits<int32>::Lowest();
 	const FVector OwnerLocation = Owner->GetActorLocation();
 	for (AActor* Actor : AllActors)
 	{
@@ -125,10 +142,27 @@ UCampusInteractableComponent* UCampusInteractionTraceComponent::FindNearbyIntera
 			continue;
 		}
 
+		const float EffectiveRadius = Candidate->NearbyInteractionRadiusOverride > 0.0f
+			? Candidate->NearbyInteractionRadiusOverride
+			: NearbyInteractionRadius;
+		if (EffectiveRadius <= 0.0f)
+		{
+			continue;
+		}
+
 		const float DistanceSquared = FVector::DistSquared(OwnerLocation, Actor->GetActorLocation());
-		if (DistanceSquared <= BestDistanceSquared)
+		if (DistanceSquared > FMath::Square(EffectiveRadius))
+		{
+			continue;
+		}
+
+		const int32 CandidatePriority = Candidate->NearbyInteractionPriority;
+		if (!BestInteractable
+			|| CandidatePriority > BestPriority
+			|| (CandidatePriority == BestPriority && DistanceSquared < BestDistanceSquared))
 		{
 			BestDistanceSquared = DistanceSquared;
+			BestPriority = CandidatePriority;
 			BestInteractable = Candidate;
 		}
 	}
@@ -145,6 +179,10 @@ void UCampusInteractionTraceComponent::SetFocusedInteractable(UCampusInteractabl
 
 	UCampusInteractableComponent* OldInteractable = FocusedInteractable;
 	FocusedInteractable = NewInteractable;
+	if (!FocusedInteractable)
+	{
+		bFocusedInteractableIsDirectTrace = false;
+	}
 	OnFocusedInteractableChanged.Broadcast(OldInteractable, FocusedInteractable);
 }
 

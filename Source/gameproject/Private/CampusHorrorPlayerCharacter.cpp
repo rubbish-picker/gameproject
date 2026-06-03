@@ -1,6 +1,7 @@
 #include "CampusHorrorPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "CampusInteractableComponent.h"
 #include "CampusInventoryComponent.h"
 #include "CampusInteractionTraceComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -95,6 +96,7 @@ void ACampusHorrorPlayerCharacter::BeginPlay()
 void ACampusHorrorPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	UpdateHeldInteract(DeltaTime);
 	UpdateCameraMotion(DeltaTime);
 }
 
@@ -123,6 +125,8 @@ void ACampusHorrorPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Pl
 		if (InteractAction)
 		{
 			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, this, &ACampusHorrorPlayerCharacter::HandleInteractInput);
+			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Completed, this, &ACampusHorrorPlayerCharacter::HandleInteractReleased);
+			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Canceled, this, &ACampusHorrorPlayerCharacter::HandleInteractReleased);
 		}
 	}
 
@@ -135,6 +139,7 @@ void ACampusHorrorPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Pl
 	PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACampusHorrorPlayerCharacter::StartCrouch);
 	PlayerInputComponent->BindKey(EKeys::C, IE_Released, this, &ACampusHorrorPlayerCharacter::StopCrouch);
 	PlayerInputComponent->BindAction(TEXT("Interact"), IE_Pressed, this, &ACampusHorrorPlayerCharacter::HandleInteractInput);
+	PlayerInputComponent->BindAction(TEXT("Interact"), IE_Released, this, &ACampusHorrorPlayerCharacter::HandleInteractReleased);
 }
 
 void ACampusHorrorPlayerCharacter::SetSprinting(bool bNewSprinting)
@@ -227,7 +232,39 @@ void ACampusHorrorPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float Sca
 
 void ACampusHorrorPlayerCharacter::HandleInteractInput()
 {
-	TryInteract();
+	if (!InteractionTrace)
+	{
+		return;
+	}
+
+	UCampusInteractableComponent* FocusedInteractable = InteractionTrace->GetFocusedInteractable();
+	if (!FocusedInteractable || !FocusedInteractable->CanInteract(this))
+	{
+		HeldInteractable = nullptr;
+		bInteractHeld = false;
+		bHoldInteractTriggered = false;
+		HeldInteractElapsedSeconds = 0.0f;
+		return;
+	}
+
+	if (!FocusedInteractable->bRequiresHold)
+	{
+		TryInteract();
+		return;
+	}
+
+	HeldInteractable = FocusedInteractable;
+	HeldInteractElapsedSeconds = 0.0f;
+	bHoldInteractTriggered = false;
+	bInteractHeld = true;
+}
+
+void ACampusHorrorPlayerCharacter::HandleInteractReleased()
+{
+	bInteractHeld = false;
+	bHoldInteractTriggered = false;
+	HeldInteractElapsedSeconds = 0.0f;
+	HeldInteractable = nullptr;
 }
 
 void ACampusHorrorPlayerCharacter::MoveForward(float Value)
@@ -293,4 +330,33 @@ void ACampusHorrorPlayerCharacter::UpdateCameraMotion(float DeltaTime)
 	const float CurrentFOV = FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaTime, 7.0f);
 	FirstPersonCamera->SetFieldOfView(CurrentFOV);
 	FirstPersonCamera->SetRelativeLocation(BaseCameraRelativeLocation + CameraOffset);
+}
+
+void ACampusHorrorPlayerCharacter::UpdateHeldInteract(float DeltaTime)
+{
+	if (!bInteractHeld || bHoldInteractTriggered || !InteractionTrace || !HeldInteractable)
+	{
+		return;
+	}
+
+	if (InteractionTrace->GetFocusedInteractable() != HeldInteractable
+		|| !HeldInteractable->CanInteract(this)
+		|| (HeldInteractable->bRequireDirectTrace && !InteractionTrace->IsDirectlyTracingFocusedInteractable()))
+	{
+		bInteractHeld = false;
+		bHoldInteractTriggered = false;
+		HeldInteractElapsedSeconds = 0.0f;
+		HeldInteractable = nullptr;
+		return;
+	}
+
+	HeldInteractElapsedSeconds += FMath::Max(0.0f, DeltaTime);
+	if (HeldInteractElapsedSeconds >= FMath::Max(0.1f, HeldInteractable->HoldDurationSeconds))
+	{
+		bHoldInteractTriggered = true;
+		InteractionTrace->TryInteract();
+		bInteractHeld = false;
+		HeldInteractElapsedSeconds = 0.0f;
+		HeldInteractable = nullptr;
+	}
 }

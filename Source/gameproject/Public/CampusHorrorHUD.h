@@ -69,7 +69,7 @@ public:
 	float NarrationTextVerticalOffset;
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
-	void ShowNarration(FText Text, float DurationSeconds, FLinearColor Color);
+	void ShowNarration(FText Text, float DurationSeconds, FLinearColor Color, float TextScale = 1.0f);
 
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|HUD")
 	void HideNarration();
@@ -105,6 +105,7 @@ private:
 
 	FText ActiveNarrationText;
 	FLinearColor ActiveNarrationColor;
+	float ActiveNarrationScale = 1.0f;
 	FTimerHandle NarrationTimerHandle;
 
 	FText ActiveGuideText;

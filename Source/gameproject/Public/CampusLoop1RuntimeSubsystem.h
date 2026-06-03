@@ -6,6 +6,7 @@
 #include "CampusLoop1RuntimeSubsystem.generated.h"
 
 class UCampusLoop1ExamWidget;
+class UCampusEndingPopupWidget;
 class AActor;
 class UCampusDoorComponent;
 class UCampusInteractableComponent;
@@ -13,8 +14,10 @@ class UCampusPickupComponent;
 class UCampusVisionDetectorComponent;
 class ACampusChaserCharacter;
 class UAudioComponent;
+class UBoxComponent;
 class ULightComponent;
 class UPointLightComponent;
+class UPrimitiveComponent;
 class USoundBase;
 class USkyLightComponent;
 class USpotLightComponent;
@@ -104,10 +107,16 @@ private:
 	UFUNCTION()
 	void HandleLoop1ExamEntryInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
 
+	UFUNCTION()
+	void HandleHallwayExitInteracted(AActor* InteractingActor, UCampusInteractableComponent* Interactable);
+
 	bool ShouldRunInWorld(const UWorld& InWorld) const;
+	bool IsHallwayTeacherThreatContext() const;
+	bool IsHallwayTeacherSeeingPlayer() const;
 	void CachePlayerStartFromWorld();
 	void ResetPlayerToLoopStart() const;
 	void ResetPlayerFromTeacherVision();
+	void RestartHallwayStealthChase();
 	void ResetLoop2StealthPickupState();
 	void StopActiveChaser();
 	void SetLoop1CameraView() const;
@@ -139,6 +148,9 @@ private:
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
 	void StartHallwayEscape();
+	void CompleteHallwayEscape();
+	void ShowHallwayEndingPopup();
+	void ClearHallwayEndingPopup();
 	void ApplyCurrentWorldState(ECampusLoopState LoopState);
 	void EnsureLoop1ExamEntryInteraction();
 	void DisableLoop1ExamEntryInteraction();
@@ -149,8 +161,13 @@ private:
 	void EnsureLoop2PlacedKeyInteraction();
 	void EnsureLoop2PlacedDoorInteractions();
 	void EnsureLoop2TeacherVision();
+	void EnsureHallwayPreviewTeacher();
+	void EnsureHallwayExitZone();
+	UCampusDoorComponent* EnsureHallwayTeacherTrapDoor();
 	void DisableLoop2TeacherVision();
+	void CleanupHallwayLoop2TeacherActor();
 	void UpdateLoop2TeacherSweep();
+	void UpdateHallwayTeacherTrapVision();
 	void UpdateLoop2TeacherSuspicion(float DeltaTime);
 	void UpdateLoop2TeacherPatrol(float DeltaTime);
 	void UpdateLoop2TeacherVisionPivotTransform(const TCHAR* Context);
@@ -168,6 +185,7 @@ private:
 	bool PlayerHasLoop2Item(FName ItemId) const;
 	AActor* FindLoop2PasswordNoteActor() const;
 	AActor* FindLoop2PlacedKeyActor() const;
+	AActor* FindHallwayExitMarkerActor() const;
 	AActor* SpawnLoop2PlacedKeyActor(UStaticMesh* KeyMesh) const;
 	AActor* FindLoop2CabinetDoorActor() const;
 	void FindLoop2PlacedDoorActors(TArray<AActor*>& OutDoorActors) const;
@@ -175,6 +193,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusLoop1ExamWidget> ActiveWidget;
+
+	UPROPERTY()
+	TObjectPtr<UCampusEndingPopupWidget> EndingPopupWidget;
 
 	bool bLoop1ExamRetryPending = false;
 
@@ -231,6 +252,21 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusDoorComponent> Loop2CabinetDoorComponent;
+
+	UPROPERTY()
+	TObjectPtr<AActor> HallwayTeacherTrapDoorActor;
+
+	UPROPERTY()
+	TObjectPtr<UCampusDoorComponent> HallwayTeacherTrapDoorComponent;
+
+	UPROPERTY()
+	TObjectPtr<AActor> HallwayExitMarkerActor;
+
+	UPROPERTY()
+	TObjectPtr<UBoxComponent> HallwayExitZoneComponent;
+
+	UPROPERTY()
+	TObjectPtr<UCampusInteractableComponent> HallwayExitInteractable;
 
 	UPROPERTY()
 	TObjectPtr<UPointLightComponent> Loop2CabinetHintLight;
@@ -292,6 +328,7 @@ private:
 
 	FTimerHandle TeacherResetTimerHandle;
 	FTimerHandle TeacherSweepTimerHandle;
+	FTimerHandle HallwayTeacherTrapTriggerTimerHandle;
 	FTimerHandle TeacherDebugCameraRestoreTimerHandle;
 	FTimerHandle Loop2LampFlickerTimerHandle;
 	FTimerHandle Loop2BgmTimerHandle;
@@ -301,6 +338,7 @@ private:
 	float TeacherSuspicion = 0.0f;
 	float TeacherResetQueuedTime = 0.0f;
 	float LastTeacherDiagnosticsLogTime = 0.0f;
+	FVector HallwayTeacherPatrolBaseLocation = FVector::ZeroVector;
 	FVector LastTeacherSweepEndLocation = FVector::ZeroVector;
 	FRotator LastTeacherSweepEndRotation = FRotator::ZeroRotator;
 	FVector TeacherSweepFrameStartLocation = FVector::ZeroVector;
@@ -329,6 +367,9 @@ private:
 	float Loop2BgmLayer3CurrentVolume = 0.0f;
 	double Loop2BgmLoopStartTime = 0.0;
 	float Loop2BgmLoopDuration = 0.0f;
+	bool bHallwayTeacherTrapActive = false;
+	bool bHallwayTeacherTrapLatched = false;
+	bool bHallwayEndingShown = false;
 	bool bLoop2TeacherVisionActive = false;
 	bool bHasLastTeacherSweepEndTransform = false;
 	bool bHasLastTeacherVisualDiagnostics = false;
