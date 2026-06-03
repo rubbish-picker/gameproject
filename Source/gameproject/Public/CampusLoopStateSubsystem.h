@@ -43,7 +43,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Loop")
 	bool IsInLoopState(ECampusLoopState State) const { return CurrentLoopState == State; }
 
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Start Menu")
+	bool HasStartedGame() const { return bHasStartedGame; }
+
+	UFUNCTION(BlueprintCallable, Category = "Campus Horror|Start Menu")
+	void MarkGameStarted();
+
 private:
 	UPROPERTY()
 	ECampusLoopState CurrentLoopState;
+
+	UPROPERTY()
+	bool bHasStartedGame;
 };

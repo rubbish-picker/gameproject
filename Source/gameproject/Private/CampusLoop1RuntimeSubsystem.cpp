@@ -10,6 +10,7 @@
 #include "CampusInteractableComponent.h"
 #include "CampusInventoryComponent.h"
 #include "CampusLoopStateSubsystem.h"
+#include "CampusStartMenuWidget.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
@@ -35,6 +36,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -854,6 +856,11 @@ void UCampusLoop1RuntimeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					LoopSubsystem->ResetToFirstLoop();
 					return;
 				}
+
+				if (TryShowStartMenu(LoopSubsystem))
+				{
+					return;
+				}
 			}
 			else if (MapName.Contains(TEXT("zoulang")) && CampusShouldStartHallwayChase() && InitialLoopState != ECampusLoopState::Loop2_StealthChase)
 			{
@@ -879,6 +886,68 @@ bool UCampusLoop1RuntimeSubsystem::ShouldShowTeacherSuspicionUI() const
 	return LoopSubsystem && LoopSubsystem->IsInLoopState(ECampusLoopState::Loop2_StealthChase)
 		&& !bHallwayEndingShown
 		&& (TeacherSuspicion > CampusLoop2TeacherSuspicionFadeOutThreshold || bTeacherCurrentlySeesPlayer || bTeacherResetQueued);
+}
+
+bool UCampusLoop1RuntimeSubsystem::TryShowStartMenu(UCampusLoopStateSubsystem* LoopSubsystem)
+{
+	UWorld* World = GetWorld();
+	APlayerController* PlayerController = World ? UGameplayStatics::GetPlayerController(World, 0) : nullptr;
+	if (!World || !PlayerController || !LoopSubsystem || LoopSubsystem->HasStartedGame())
+	{
+		return false;
+	}
+
+	if (StartMenuWidget)
+	{
+		StartMenuWidget->RemoveFromParent();
+		StartMenuWidget = nullptr;
+	}
+
+	StartMenuWidget = CreateWidget<UCampusStartMenuWidget>(PlayerController, UCampusStartMenuWidget::StaticClass());
+	if (!StartMenuWidget)
+	{
+		return false;
+	}
+
+	StartMenuWidget->OnStartGame.RemoveDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleStartMenuStartGame);
+	StartMenuWidget->OnStartGame.AddDynamic(this, &UCampusLoop1RuntimeSubsystem::HandleStartMenuStartGame);
+	StartMenuWidget->BuildStartMenu();
+	StartMenuWidget->AddToViewport(100);
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(StartMenuWidget->TakeWidget());
+	PlayerController->SetInputMode(InputMode);
+	PlayerController->bShowMouseCursor = true;
+	PlayerController->SetIgnoreMoveInput(true);
+	PlayerController->SetIgnoreLookInput(true);
+	return true;
+}
+
+void UCampusLoop1RuntimeSubsystem::HideStartMenuAndEnterGame()
+{
+	if (StartMenuWidget)
+	{
+		StartMenuWidget->RemoveFromParent();
+		StartMenuWidget = nullptr;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (UGameInstance* GameInstance = World->GetGameInstance())
+		{
+			if (UCampusLoopStateSubsystem* LoopSubsystem = GameInstance->GetSubsystem<UCampusLoopStateSubsystem>())
+			{
+				LoopSubsystem->MarkGameStarted();
+			}
+		}
+	}
+
+	ApplyCurrentWorldState(ECampusLoopState::Loop1_Normal);
+}
+
+void UCampusLoop1RuntimeSubsystem::HandleStartMenuStartGame()
+{
+	HideStartMenuAndEnterGame();
 }
 
 void UCampusLoop1RuntimeSubsystem::StartExam()

@@ -2,6 +2,7 @@
 
 UCampusLoopStateSubsystem::UCampusLoopStateSubsystem()
 	: CurrentLoopState(ECampusLoopState::Loop1_Normal)
+	, bHasStartedGame(false)
 {
 }
 
@@ -52,4 +53,9 @@ void UCampusLoopStateSubsystem::AdvanceLoop()
 void UCampusLoopStateSubsystem::ResetToFirstLoop()
 {
 	SetLoopState(ECampusLoopState::Loop1_Normal);
+}
+
+void UCampusLoopStateSubsystem::MarkGameStarted()
+{
+	bHasStartedGame = true;
 }

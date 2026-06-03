@@ -7,6 +7,7 @@
 
 class UCampusLoop1ExamWidget;
 class UCampusEndingPopupWidget;
+class UCampusStartMenuWidget;
 class AActor;
 class UCampusDoorComponent;
 class UCampusInteractableComponent;
@@ -87,6 +88,9 @@ private:
 	void HandleExamFailed();
 
 	UFUNCTION()
+	void HandleStartMenuStartGame();
+
+	UFUNCTION()
 	void HandleLoopStateChanged(ECampusLoopState OldState, ECampusLoopState NewState);
 
 	UFUNCTION()
@@ -145,6 +149,8 @@ private:
 	void UpdateLoop2BgmLayer1();
 	void UpdateLoop2BgmLayer2();
 	void UpdateLoop2BgmLayer3();
+	bool TryShowStartMenu(UCampusLoopStateSubsystem* LoopSubsystem);
+	void HideStartMenuAndEnterGame();
 	void EnsureLoop2VisionFog();
 	void ApplyClassroomTraversalCollision() const;
 	void RestoreGameInput() const;
@@ -197,6 +203,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCampusEndingPopupWidget> EndingPopupWidget;
+
+	UPROPERTY()
+	TObjectPtr<UCampusStartMenuWidget> StartMenuWidget;
 
 	bool bLoop1ExamRetryPending = false;
 
