@@ -136,7 +136,7 @@ private:
 	void UpdateLoop2EarringSound();
 	void StopLoop2EarringSound();
 	void FadeOutLoop2EarringSound(float FadeOutDuration);
-	void StartLoop2Bgm();
+	void StartLoop2Bgm(bool bStartLayer1 = true);
 	void StartLoop2HallwayBgm();
 	void StopLoop2Bgm();
 	void UpdateLoop2Bgm();

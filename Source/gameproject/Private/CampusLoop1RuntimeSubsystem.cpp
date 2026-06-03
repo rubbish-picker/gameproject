@@ -293,6 +293,31 @@ TWeakObjectPtr<UAudioComponent> CampusLoop2PersistentBgmLayer2Audio;
 TWeakObjectPtr<UAudioComponent> CampusLoop2PersistentBgmLayer3Audio;
 double CampusLoop2PersistentBgmLoopStartTime = 0.0;
 float CampusLoop2PersistentBgmLoopDuration = 0.0f;
+bool bCampusLoop2PersistentBgmHallwayActive = false;
+
+static void CampusStopPersistentLoop2BgmAudio()
+{
+	TWeakObjectPtr<UAudioComponent>* PersistentAudioRefs[] =
+	{
+		&CampusLoop2PersistentBgmLayer1Audio,
+		&CampusLoop2PersistentBgmLayer2Audio,
+		&CampusLoop2PersistentBgmLayer3Audio
+	};
+	for (TWeakObjectPtr<UAudioComponent>* PersistentAudioRef : PersistentAudioRefs)
+	{
+		if (PersistentAudioRef && PersistentAudioRef->IsValid())
+		{
+			PersistentAudioRef->Get()->Stop();
+		}
+		if (PersistentAudioRef)
+		{
+			*PersistentAudioRef = nullptr;
+		}
+	}
+	CampusLoop2PersistentBgmLoopStartTime = 0.0;
+	CampusLoop2PersistentBgmLoopDuration = 0.0f;
+	bCampusLoop2PersistentBgmHallwayActive = false;
+}
 
 static FRotator CampusLoop2TeacherInitialRotation()
 {
@@ -2275,7 +2300,7 @@ void UCampusLoop1RuntimeSubsystem::FadeOutLoop2EarringSound(float FadeOutDuratio
 	}
 }
 
-void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
+void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm(bool bStartLayer1)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -2307,22 +2332,16 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 			Layer3Wave->bLooping = false;
 		}
 	}
-	if (Loop2BgmLayer1AudioComponent == nullptr && CampusLoop2PersistentBgmLayer1Audio.IsValid())
-	{
-		Loop2BgmLayer1AudioComponent = CampusLoop2PersistentBgmLayer1Audio.Get();
-	}
-	if (Loop2BgmLayer2AudioComponent == nullptr && CampusLoop2PersistentBgmLayer2Audio.IsValid())
-	{
-		Loop2BgmLayer2AudioComponent = CampusLoop2PersistentBgmLayer2Audio.Get();
-	}
-	if (Loop2BgmLayer3AudioComponent == nullptr && CampusLoop2PersistentBgmLayer3Audio.IsValid())
-	{
-		Loop2BgmLayer3AudioComponent = CampusLoop2PersistentBgmLayer3Audio.Get();
-	}
 	if (Loop2BgmLoopStartTime <= 0.0 && CampusLoop2PersistentBgmLoopStartTime > 0.0)
 	{
 		Loop2BgmLoopStartTime = CampusLoop2PersistentBgmLoopStartTime;
 		Loop2BgmLoopDuration = CampusLoop2PersistentBgmLoopDuration;
+	}
+	if (bCampusLoop2PersistentBgmHallwayActive)
+	{
+		bLoop2BgmLayer1FadingOut = true;
+		bLoop2BgmLayer3Active = true;
+		Loop2BgmLayer1CurrentVolume = 0.0f;
 	}
 
 	Loop2BgmLoopDuration = Loop2BgmLayer1Sound ? Loop2BgmLayer1Sound->GetDuration() : 0.0f;
@@ -2364,41 +2383,38 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2Bgm()
 
 	const bool bStartingLoop = Loop2BgmLoopStartTime <= 0.0;
 	const float PlaybackOffset = GetLoop2BgmPlaybackOffset();
-	if (!bLoop2BgmLayer1FadingOut && Loop2BgmLayer1Sound && (!Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()))
+	if (bStartLayer1 && !bLoop2BgmLayer1FadingOut && Loop2BgmLayer1Sound && (!Loop2BgmLayer1AudioComponent || !Loop2BgmLayer1AudioComponent->IsPlaying()))
 	{
-		Loop2BgmLayer1AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer1Sound, CampusLoop2BgmLayer1Volume, 1.0f, PlaybackOffset, nullptr, true, false);
+		Loop2BgmLayer1AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer1Sound, CampusLoop2BgmLayer1Volume, 1.0f, PlaybackOffset, nullptr, false, true);
 		if (Loop2BgmLayer1AudioComponent)
 		{
 			Loop2BgmLayer1AudioComponent->bIsUISound = false;
 			Loop2BgmLayer1AudioComponent->bAllowSpatialization = false;
 			Loop2BgmLayer1CurrentVolume = CampusLoop2BgmLayer1Volume;
 			Loop2BgmLayer1AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer1Volume);
-			CampusLoop2PersistentBgmLayer1Audio = Loop2BgmLayer1AudioComponent;
 		}
 	}
 
 	if (Loop2BgmLayer2Sound && !Loop2BgmLayer2AudioComponent)
 	{
-		Loop2BgmLayer2AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer2Sound, CampusLoop2BgmLayer2KeepAliveVolume, 1.0f, PlaybackOffset, nullptr, true, false);
+		Loop2BgmLayer2AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer2Sound, CampusLoop2BgmLayer2KeepAliveVolume, 1.0f, PlaybackOffset, nullptr, false, true);
 		if (Loop2BgmLayer2AudioComponent)
 		{
 			Loop2BgmLayer2AudioComponent->bIsUISound = false;
 			Loop2BgmLayer2AudioComponent->bAllowSpatialization = false;
 			Loop2BgmLayer2CurrentVolume = 0.0f;
 			Loop2BgmLayer2AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer2KeepAliveVolume);
-			CampusLoop2PersistentBgmLayer2Audio = Loop2BgmLayer2AudioComponent;
 		}
 	}
 	if (Loop2BgmLayer3Sound && !Loop2BgmLayer3AudioComponent)
 	{
-		Loop2BgmLayer3AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer3Sound, CampusLoop2BgmLayer3KeepAliveVolume, 1.0f, PlaybackOffset, nullptr, true, false);
+		Loop2BgmLayer3AudioComponent = UGameplayStatics::SpawnSound2D(World, Loop2BgmLayer3Sound, CampusLoop2BgmLayer3KeepAliveVolume, 1.0f, PlaybackOffset, nullptr, false, true);
 		if (Loop2BgmLayer3AudioComponent)
 		{
 			Loop2BgmLayer3AudioComponent->bIsUISound = false;
 			Loop2BgmLayer3AudioComponent->bAllowSpatialization = false;
 			Loop2BgmLayer3CurrentVolume = 0.0f;
 			Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer3KeepAliveVolume);
-			CampusLoop2PersistentBgmLayer3Audio = Loop2BgmLayer3AudioComponent;
 		}
 	}
 	if (bStartingLoop && (Loop2BgmLayer1AudioComponent || Loop2BgmLayer2AudioComponent || Loop2BgmLayer3AudioComponent))
@@ -2422,7 +2438,7 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
 	}
 
 	const bool bAlreadyInHallwayBgm = bLoop2BgmLayer1FadingOut || bLoop2BgmLayer3Active;
-	StartLoop2Bgm();
+	StartLoop2Bgm(!bAlreadyInHallwayBgm);
 	if (!bAlreadyInHallwayBgm && Loop2BgmLayer1AudioComponent)
 	{
 		Loop2BgmLayer1AudioComponent->FadeOut(CampusLoop2BgmLayer1FadeOutSeconds, 0.0f);
@@ -2438,6 +2454,7 @@ void UCampusLoop1RuntimeSubsystem::StartLoop2HallwayBgm()
 	bLoop2BgmLayer1FadingOut = true;
 	Loop2BgmLayer1CurrentVolume = 0.0f;
 	bLoop2BgmLayer3Active = true;
+	bCampusLoop2PersistentBgmHallwayActive = true;
 	if (Loop2BgmLayer3AudioComponent)
 	{
 		if (!Loop2BgmLayer3AudioComponent->IsPlaying())
@@ -2460,23 +2477,33 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 		Loop2BgmLayer1AudioComponent->Stop();
 		Loop2BgmLayer1AudioComponent = nullptr;
 	}
+	else if (CampusLoop2PersistentBgmLayer1Audio.IsValid())
+	{
+		CampusLoop2PersistentBgmLayer1Audio->Stop();
+	}
 	if (Loop2BgmLayer2AudioComponent)
 	{
 		Loop2BgmLayer2AudioComponent->Stop();
 		Loop2BgmLayer2AudioComponent = nullptr;
+	}
+	else if (CampusLoop2PersistentBgmLayer2Audio.IsValid())
+	{
+		CampusLoop2PersistentBgmLayer2Audio->Stop();
 	}
 	if (Loop2BgmLayer3AudioComponent)
 	{
 		Loop2BgmLayer3AudioComponent->Stop();
 		Loop2BgmLayer3AudioComponent = nullptr;
 	}
+	else if (CampusLoop2PersistentBgmLayer3Audio.IsValid())
+	{
+		CampusLoop2PersistentBgmLayer3Audio->Stop();
+	}
+	CampusStopPersistentLoop2BgmAudio();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(Loop2BgmTimerHandle);
 	}
-	CampusLoop2PersistentBgmLayer1Audio = nullptr;
-	CampusLoop2PersistentBgmLayer2Audio = nullptr;
-	CampusLoop2PersistentBgmLayer3Audio = nullptr;
 	bLoop2BgmLayer2Active = false;
 	bLoop2BgmLayer3Active = false;
 	bLoop2BgmLayer1FadingOut = false;
@@ -2485,8 +2512,6 @@ void UCampusLoop1RuntimeSubsystem::StopLoop2Bgm()
 	Loop2BgmLayer3CurrentVolume = 0.0f;
 	Loop2BgmLoopStartTime = 0.0;
 	Loop2BgmLoopDuration = 0.0f;
-	CampusLoop2PersistentBgmLoopStartTime = 0.0;
-	CampusLoop2PersistentBgmLoopDuration = 0.0f;
 }
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2Bgm()
@@ -2525,7 +2550,7 @@ void UCampusLoop1RuntimeSubsystem::RestartLoop2BgmLoop()
 	CampusLoop2PersistentBgmLayer3Audio = nullptr;
 	Loop2BgmLoopStartTime = 0.0;
 	CampusLoop2PersistentBgmLoopStartTime = 0.0;
-	StartLoop2Bgm();
+	StartLoop2Bgm(!bLoop2BgmLayer1FadingOut);
 	if (bLoop2BgmLayer1FadingOut && Loop2BgmLayer1AudioComponent)
 	{
 		Loop2BgmLayer1AudioComponent->Stop();
@@ -2534,8 +2559,8 @@ void UCampusLoop1RuntimeSubsystem::RestartLoop2BgmLoop()
 	}
 	if (bLoop2BgmLayer3Active && Loop2BgmLayer3AudioComponent)
 	{
-		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3KeepAliveVolume;
-		Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer3KeepAliveVolume);
+		Loop2BgmLayer3CurrentVolume = CampusLoop2BgmLayer3Volume;
+		Loop2BgmLayer3AudioComponent->SetVolumeMultiplier(CampusLoop2BgmLayer3Volume);
 	}
 }
 
