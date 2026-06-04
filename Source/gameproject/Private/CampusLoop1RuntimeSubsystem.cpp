@@ -1468,7 +1468,7 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop1TeacherIdle()
 	bLoop2TeacherVisionActive = false;
 	bTeacherCurrentlySeesPlayer = false;
 	bTeacherResetQueued = false;
-	TeacherSuspicion = 0.0f;
+	ResetTeacherSuspicionState();
 }
 
 void UCampusLoop1RuntimeSubsystem::ShowHallwayEndingPopup()
@@ -1531,8 +1531,7 @@ void UCampusLoop1RuntimeSubsystem::CompleteHallwayEscape()
 	World->GetTimerManager().ClearTimer(TeacherResetTimerHandle);
 	bTeacherResetQueued = false;
 	bTeacherCurrentlySeesPlayer = false;
-	TeacherSuspicion = 0.0f;
-	TeacherResetQueuedTime = 0.0f;
+	ResetTeacherSuspicionState();
 
 	StopActiveChaser();
 	DisableLoop2TeacherVision();
@@ -1605,16 +1604,14 @@ void UCampusLoop1RuntimeSubsystem::ResetPlayerFromTeacherVision()
 	{
 		bTeacherResetQueued = false;
 		bTeacherCurrentlySeesPlayer = false;
-		TeacherSuspicion = 0.0f;
-		TeacherResetQueuedTime = 0.0f;
+		ResetTeacherSuspicionState();
 		return;
 	}
 
 	LogLoop2TeacherState(TEXT("reset-before"));
 	bTeacherResetQueued = false;
 	bTeacherCurrentlySeesPlayer = false;
-	TeacherSuspicion = 0.0f;
-	TeacherResetQueuedTime = 0.0f;
+	ResetTeacherSuspicionState();
 	FadeOutLoop2EarringSound(CampusLoop2EarringResetFadeOutSeconds);
 	UpdateLoop2BgmLayer2();
 	ResetLoop2StealthPickupState();
@@ -3370,8 +3367,8 @@ void UCampusLoop1RuntimeSubsystem::EnsureLoop2TeacherVision()
 	if (!bWasTeacherVisionActive)
 	{
 		TeacherVisionActivatedTime = World->TimeSeconds;
-		TeacherSuspicion = 0.0f;
-		TeacherResetQueuedTime = 0.0f;
+		ResetTeacherSuspicionState();
+		LastTeacherSuspicionUpdateTime = World->TimeSeconds;
 		bTeacherPatrolMovingForward = false;
 		bTeacherCurrentlySeesPlayer = false;
 		bTeacherResetQueued = false;
@@ -3754,14 +3751,20 @@ void UCampusLoop1RuntimeSubsystem::DisableLoop2TeacherVision()
 		LoopTeacherVisionPivot->SetRelativeRotation(CampusLoop2TeacherVisionBaseRelativeRotation());
 	}
 
-	TeacherSuspicion = 0.0f;
-	TeacherResetQueuedTime = 0.0f;
+	ResetTeacherSuspicionState();
 	ResetLoop2TeacherTransformDiagnostics();
 	bHallwayTeacherTrapActive = false;
 	bHallwayTeacherTrapLatched = false;
 	bTeacherCurrentlySeesPlayer = false;
 	bTeacherResetQueued = false;
 	bLoop2TeacherVisionActive = false;
+}
+
+void UCampusLoop1RuntimeSubsystem::ResetTeacherSuspicionState()
+{
+	TeacherSuspicion = 0.0f;
+	LastTeacherSuspicionUpdateTime = 0.0f;
+	TeacherResetQueuedTime = 0.0f;
 }
 
 void UCampusLoop1RuntimeSubsystem::CleanupHallwayLoop2TeacherActor()
@@ -3803,8 +3806,7 @@ void UCampusLoop1RuntimeSubsystem::CleanupHallwayLoop2TeacherActor()
 	LoopTeacherVisionDetector = nullptr;
 	LoopTeacherVisionBeam = nullptr;
 	LoopTeacherVisionPivot = nullptr;
-	TeacherSuspicion = 0.0f;
-	TeacherResetQueuedTime = 0.0f;
+	ResetTeacherSuspicionState();
 	bHallwayTeacherTrapActive = false;
 	bHallwayTeacherTrapLatched = false;
 	bTeacherCurrentlySeesPlayer = false;
@@ -4173,6 +4175,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSweep()
 
 void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 {
+	(void)DeltaTime;
 	if (bTeacherResetQueued)
 	{
 		return;
@@ -4181,8 +4184,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 	if (IsHallwayTeacherThreatContext() && bHallwayEndingShown)
 	{
 		bTeacherCurrentlySeesPlayer = false;
-		TeacherSuspicion = 0.0f;
-		TeacherResetQueuedTime = 0.0f;
+		ResetTeacherSuspicionState();
 		StopLoop2EarringSound();
 		UpdateLoop2BgmLayer2();
 		return;
@@ -4190,9 +4192,16 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 
 	const UWorld* World = GetWorld();
 	const float CurrentTime = World ? World->TimeSeconds : 0.0f;
+	if (LastTeacherSuspicionUpdateTime <= 0.0f || LastTeacherSuspicionUpdateTime > CurrentTime)
+	{
+		LastTeacherSuspicionUpdateTime = CurrentTime;
+	}
+	const float SuspicionDeltaTime = FMath::Clamp(CurrentTime - LastTeacherSuspicionUpdateTime, 0.0f, 0.25f);
+	LastTeacherSuspicionUpdateTime = CurrentTime;
 	if (CurrentTime - TeacherVisionActivatedTime < CampusLoop2TeacherInitialGraceSeconds)
 	{
-		TeacherSuspicion = 0.0f;
+		ResetTeacherSuspicionState();
+		LastTeacherSuspicionUpdateTime = CurrentTime;
 		StopLoop2EarringSound();
 		return;
 	}
@@ -4210,7 +4219,7 @@ void UCampusLoop1RuntimeSubsystem::UpdateLoop2TeacherSuspicion(float DeltaTime)
 	const float ChangeRate = bTeacherCurrentlySeesPlayer
 		? CampusLoop2TeacherSuspicionGainPerSecond * SuspicionGainMultiplier
 		: -CampusLoop2TeacherSuspicionLossPerSecond;
-	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * FMath::Max(DeltaTime, 0.0f), 0.0f, 1.0f);
+	TeacherSuspicion = FMath::Clamp(TeacherSuspicion + ChangeRate * SuspicionDeltaTime, 0.0f, 1.0f);
 	UpdateLoop2EarringSound();
 	UpdateLoop2BgmLayer2();
 	if (TeacherSuspicion < 1.0f)

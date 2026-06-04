@@ -22,6 +22,12 @@ const FVector2D CampusExitButtonPosition(280.0f, 438.0f);
 const FVector2D CampusButtonSize(205.0f, 75.0f);
 }
 
+UCampusStartMenuWidget::UCampusStartMenuWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SetIsFocusable(true);
+}
+
 void UCampusStartMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -35,6 +41,10 @@ void UCampusStartMenuWidget::BuildStartMenu()
 		WidgetTree = NewObject<UWidgetTree>(this, TEXT("StartMenuWidgetTree"));
 	}
 	if (!WidgetTree)
+	{
+		return;
+	}
+	if (WidgetTree->RootWidget)
 	{
 		return;
 	}

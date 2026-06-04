@@ -173,6 +173,7 @@ private:
 	UCampusDoorComponent* EnsureHallwayTeacherTrapDoor();
 	void DisableLoop2TeacherVision();
 	void CleanupHallwayLoop2TeacherActor();
+	void ResetTeacherSuspicionState();
 	void UpdateLoop2TeacherSweep();
 	void UpdateHallwayTeacherTrapVision();
 	void UpdateLoop2TeacherSuspicion(float DeltaTime);
@@ -346,6 +347,7 @@ private:
 	FRotator TeacherBaseRotation = FRotator::ZeroRotator;
 	float TeacherVisionActivatedTime = 0.0f;
 	float TeacherSuspicion = 0.0f;
+	float LastTeacherSuspicionUpdateTime = 0.0f;
 	float TeacherResetQueuedTime = 0.0f;
 	float LastTeacherDiagnosticsLogTime = 0.0f;
 	FVector HallwayTeacherPatrolBaseLocation = FVector::ZeroVector;

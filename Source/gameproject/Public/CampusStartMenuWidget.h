@@ -12,6 +12,8 @@ class GAMEPROJECT_API UCampusStartMenuWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	UCampusStartMenuWidget(const FObjectInitializer& ObjectInitializer);
+
 	UPROPERTY(BlueprintAssignable, Category = "Campus Horror|Start Menu")
 	FOnCampusStartMenuStartGame OnStartGame;
 
